@@ -161,6 +161,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
     <!-- ============ HJEM ============ -->
     <section class="screen on" id="s-home">
       <button class="btn" id="install" hidden style="border-color:var(--accent);color:var(--accent)">⬇&nbsp; Installér appen på hjemmeskærmen</button>
+      <div class="card" id="trainCard" hidden></div>
       <button class="btn primary" id="newTrack">＋&nbsp; Læg nyt spor</button>
       <div id="homeList"></div>
       <div class="tiny muted center" style="margin-top:auto;padding-top:14px">
@@ -171,6 +172,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
 
     <!-- ============ OPTAG ============ -->
     <section class="screen" id="s-rec">
+      <div class="card" id="recPlan" hidden></div>
       <div class="stats">
         <div class="stat"><b id="rDist">0</b><span>meter</span></div>
         <div class="stat"><b id="rTime">0:00</b><span>varighed</span></div>
@@ -193,6 +195,17 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
       </div>
     </section>
 
+
+
+    <!-- ============ TRÆNER ============ -->
+    <section class="screen" id="s-train">
+      <div class="card" id="tvLevel"></div>
+      <div class="card" id="tvPlan"></div>
+      <div class="card" id="tvWhy"></div>
+      <div class="card" id="tvHist"></div>
+      <button class="btn primary" id="tvStart">▶&nbsp; Læg dette spor nu</button>
+      <button class="btn ghost sm" id="tvSkip" style="width:100%">Spring over – foreslå noget andet</button>
+    </section>
 
     <!-- ============ LOGBOG / GEM ============ -->
     <section class="screen" id="s-save">
@@ -620,8 +633,8 @@ function bounds(groups){
 
 /* ========================= NAVIGATION ========================= */
 let MODE = 'home';
-const SCREENS = { home:'s-home', rec:'s-rec', save:'s-save', follow:'s-follow', detail:'s-detail', set:'s-set' };
-const TITLES  = { home:'Hundespor', rec:'Lægger spor', save:'Logbog', follow:'Går spor', detail:'Spor', set:'Indstillinger' };
+const SCREENS = { home:'s-home', rec:'s-rec', save:'s-save', follow:'s-follow', detail:'s-detail', train:'s-train', set:'s-set' };
+const TITLES  = { home:'Hundespor', rec:'Lægger spor', save:'Logbog', follow:'Går spor', detail:'Spor', train:'Træner', set:'Indstillinger' };
 let prevMode = 'home';
 
 function go(m){
@@ -644,6 +657,7 @@ $('back').onclick = ()=>{
     REC = null; return go('home');
   }
   if (MODE === 'follow'){ return confirmSheet('Afslut gennemgangen?', 'Afslut', finishFollow); }
+  if (MODE === 'train') return go('home');
   if (MODE === 'save') return LOG.editing ? (go('detail'), renderDetail()) : go('rec');
   if (MODE === 'set'){ if (prevMode === 'detail' && CUR){ go('detail'); renderDetail(); } else go('home'); return; }
   go('home');
@@ -706,7 +720,7 @@ let REC = null;
 const M1 = makeMap('map'), M2 = makeMap('map2'), M3 = makeMap('map3');
 
 $('newTrack').onclick = ()=>{
-  initAudio();
+  initAudio(); PLAN = null; $('recPlan').hidden = true;
   REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };
   go('rec'); drawRec(); tickRec();
 };
@@ -726,6 +740,7 @@ function drawRec(){
   if (!REC) return;
   $('rDist').textContent = Math.round(REC.dist);
   $('rMarks').textContent = REC.marks.length;
+  if (PLAN) renderPlan();
   const o = REC.origin;
   if (!o){ M1.draw({ track:[], marks:[], bounds:null }); return; }
   const track = REC.pts.map(p => proj(p,o));
@@ -774,11 +789,12 @@ function renderHome(){
       const best = t.runs && t.runs.length ? Math.max(...t.runs.map(r => r.pct)) : null;
       return `<div class="item" data-open="${t.id}" style="margin-bottom:8px">
         <div class="meta"><div class="nm">${esc(t.name)}</div>
-        <div class="sb">${t.dist} m · ${objs} genstand${objs===1?'':'e'} · ${fmtDate(t.created)}${best!=null?' · bedste '+best+'%':''}</div></div>
+        <div class="sb">${t.dist} m · ${objs} genstand${objs===1?'':'e'} · ${fmtDate(t.created)}${best!=null?' · bedste '+best+'%':''}${t.readyAt && t.readyAt>Date.now()?' · <b style="color:var(--warn)">klar om '+fmtAge(t.readyAt-Date.now())+'</b>':''}</div></div>
         <div class="arrow">›</div></div>`;
     }).join('');
 }
 function esc(s){ return String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c])); }
+function renderHomeAll(){ renderHome(); try { renderTrainCard(); } catch(e){ $('trainCard').hidden = true; } }
 $('homeList').addEventListener('click', e => {
   const it = e.target.closest('[data-open]'); if (it) openTrack(it.dataset.open);
 });
@@ -824,7 +840,7 @@ $('dRuns').addEventListener('click', e => {
 });
 $('dTxt').onclick = ()=>download(CUR.name.replace(/[^\w\-]+/g,'_') + '-logbog.txt', logText(CUR), 'text/plain;charset=utf-8');
 $('dDelete').onclick = ()=>confirmSheet('Slet "' + esc(CUR.name) + '"?','Slet',()=>{
-  TRACKS = TRACKS.filter(t => t.id !== CUR.id); saveTracks(); CUR = null; renderHome(); go('home'); toast('Sporet er slettet');
+  TRACKS = TRACKS.filter(t => t.id !== CUR.id); saveTracks(); CUR = null; renderHomeAll(); go('home'); toast('Sporet er slettet');
 }, true);
 $('dGpx').onclick = ()=>download(CUR.name.replace(/[^\w\-]+/g,'_') + '.gpx', toGPX(CUR), 'application/gpx+xml');
 $('dFollow').onclick = ()=>startFollow(CUR);
@@ -1009,7 +1025,7 @@ function finishFollow(){
     if (t.runs.length > 12) t.runs.length = 12;
     t.runs.forEach((r,i) => { if (i > 3) delete r.path; });
     saveTracks();
-    FOL = null; CUR = t; go('detail'); renderDetail(); renderHome();
+    FOL = null; CUR = t; go('detail'); renderDetail(); renderHomeAll();
     sheet(`<h3>Resultat</h3>
       <div class="stats" style="margin-bottom:12px">
         <div class="stat"><b>${run.pct}%</b><span>på sporet</span></div>
@@ -1064,7 +1080,7 @@ $('impFile').onchange = e => {
         t.marks = t.marks || []; t.runs = t.runs || [];
         TRACKS.unshift(t); n++;
       });
-      saveTracks(); renderHome();
+      saveTracks(); renderHomeAll();
       toast(n ? n + ' spor importeret' : 'Ingen nye spor i filen');
     } catch(err){ toast('Filen kunne ikke læses', true); }
     e.target.value = '';
@@ -1267,6 +1283,7 @@ function openLogForm(track){
     windSpd: src.windSpd == null ? '' : src.windSpd, temp: src.temp == null ? '' : src.temp,
     sky: src.sky || '', dog: src.dog || '', notes: src.notes || ''
   };
+  if (!track && PLAN && !LOG.draft.ground.length && GROUNDS.indexOf(PLAN.ground) >= 0) LOG.draft.ground.push(PLAN.ground);
   LOG.wx = src.wx || null;
   go('save');
   renderLogForm();
@@ -1334,18 +1351,21 @@ $('lgSave').onclick = ()=>{
   if (LOG.editing){
     LOG.editing.log = log; LOG.editing.name = LOG.draft.name;
     saveTracks(); CUR = LOG.editing; LOG.editing = null;
-    go('detail'); renderDetail(); renderHome(); toast('Logbogen er gemt');
+    go('detail'); renderDetail(); renderHomeAll(); toast('Logbogen er gemt');
     return;
   }
   const t = {
     id: 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2,6),
     name: LOG.draft.name, created: REC.t0, laidEnd: Date.now(),
-    pts: REC.pts, marks: REC.marks, dist: Math.round(REC.dist), log: log, runs: []
+    pts: REC.pts, marks: REC.marks, dist: Math.round(REC.dist), log: log, runs: [],
+    plan: PLAN ? { len:PLAN.len, age:PLAN.age, corners:PLAN.corners, objs:PLAN.objs, ground:PLAN.ground } : null,
+    readyAt: PLAN ? Date.now() + PLAN.age*60000 : null
   };
   TRACKS.unshift(t); saveTracks();
+  const wasPlan = PLAN; PLAN = null;
   REC = null; clearInterval(recTimer);
-  toast('Sporet er gemt i logbogen');
-  renderHome(); openTrack(t.id);
+  toast(wasPlan ? 'Gemt – hvil sporet til kl. ' + new Date(t.readyAt).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'}) : 'Sporet er gemt i logbogen');
+  renderHomeAll(); openTrack(t.id);
 };
 
 /* ---------- Logbog på spor-siden ---------- */
@@ -1353,6 +1373,10 @@ function logHtml(t){
   const l = t.log || {}, w = l.wx || null;
   const rows = [];
   const add = (k,v) => { if (v !== '' && v != null) rows.push('<div class="logrow"><div class="k">' + k + '</div><div class="v">' + esc(v) + '</div></div>'); };
+  if (t.readyAt){
+    const left = t.readyAt - Date.now();
+    add('Hviletid', t.plan ? (t.plan.age + ' min · ' + (left > 0 ? 'klar om ' + fmtAge(left) + ' (kl. ' + new Date(t.readyAt).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'}) + ')' : 'klar nu')) : '');
+  }
   add('Lagt', fmtDate(t.created) + (t.laidEnd && t.laidEnd - t.created > 60000 ? ' – ' + new Date(t.laidEnd).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'}) : ''));
   add('Sted', l.place);
   add('Længde', t.dist + ' m' + (t.laidEnd ? ' på ' + fmtTime(t.laidEnd - t.created) : ''));
@@ -1413,11 +1437,256 @@ $('install').onclick = async ()=>{
 };
 window.addEventListener('appinstalled', ()=>{ $('install').hidden = true; deferredPrompt = null; });
 
+
+/* ========================= TRÆNER ========================= */
+/* Foreslår næste spor ud fra historikken. Princippet er klassisk sporarbejde:
+   ét trin ad gangen, og kun efter en vellykket gennemgang. */
+
+const GDIFF = { 'Kort græs':1,'Langt græs':2,'Eng':2,'Stubmark':3,'Vintersæd':3,'Vådt / sumpet':3,
+  'Pløjemark':4,'Skovbund':4,'Mos og lyng':4,'Sne':4,'Nåleskov':5,'Sand':5,'Frossen jord':5,
+  'Grus / sti':6,'Asfalt':7 };
+const GLADDER = ['Kort græs','Langt græs','Stubmark','Pløjemark','Skovbund','Nåleskov','Grus / sti'];
+const CYCLE = ['alder','længde','alder','knæk','alder','længde','alder','genstande','alder','bund'];
+
+function gDiff(g){ return (g || []).reduce((m,x) => Math.max(m, GDIFF[x] || 2), 0) || 2; }
+
+function verdict(r){
+  const alle = r.total === 0 || r.found === r.total;
+  if (r.pct >= 80 && alle && r.max <= 25) return { v:'ok', txt:'Bestået', c:'var(--ok)' };
+  if (r.pct >= 60 && r.max <= 40)         return { v:'delvis', txt:'Delvist', c:'var(--warn)' };
+  return { v:'fejl', txt:'Ikke bestået', c:'var(--bad)' };
+}
+/* antal retningsskift i sporet, uafhængigt af om de blev markeret */
+function cornerCount(t){
+  try {
+    return courseEvents(t).filter(e => /^Knæk mod/.test(e.txt)).length;
+  } catch(e){ return (t.marks || []).filter(m => m.type === 'knaek').length; }
+}
+function history(){
+  const h = [];
+  TRACKS.forEach(t => (t.runs || []).forEach(r => h.push({
+    r, t, time: r.t, len: t.dist, age: r.age == null ? 0 : Math.round(r.age/60000),
+    corners: cornerCount(t), objs: r.total, ground: (t.log && t.log.ground) || [],
+    v: verdict(r)
+  })));
+  return h.sort((a,b) => a.time - b.time);
+}
+function roundTo(v, s){ return Math.max(s, Math.round(v/s)*s); }
+function bumpAge(a){ return a < 15 ? a + 10 : a < 45 ? a + 15 : a < 90 ? a + 30 : Math.min(240, a + 45); }
+
+function suggest(skip){
+  const h = history();
+  const reasons = [];
+  let base, changed = 'alder', streak = 0, fails = 0;
+
+  if (!h.length){
+    const last = TRACKS[0];
+    base = { len: last ? Math.max(80, roundTo(last.dist,25)) : 120, age: 15, corners: last ? cornerCount(last) : 1,
+             objs: last ? last.marks.filter(m=>m.type==='genstand').length || 2 : 2,
+             ground: (last && last.log && last.log.ground && last.log.ground[0]) || 'Kort græs' };
+    changed = 'start';
+    reasons.push(TRACKS.length
+      ? 'Du har lagt spor, men endnu ikke gået nogen af dem. Forslaget her er et roligt udgangspunkt — gå gerne et af dine eksisterende spor først.'
+      : 'Der er ingen gennemgange at regne på endnu, så det her er et almindeligt begynderspor. Er din hund længere fremme, så skru op med det samme.');
+    return finish(base, changed, reasons, h);
+  }
+
+  const last = h[h.length-1];
+  for (let i = h.length-1; i >= 0 && h[i].v.v === 'ok'; i--) streak++;
+  for (let i = h.length-1; i >= 0 && h[i].v.v !== 'ok'; i--) fails++;
+
+  base = { len: last.len, age: last.age, corners: last.corners, objs: last.objs,
+           ground: last.ground[0] || 'Kort græs' };
+
+  if (fails >= 2){
+    changed = 'lettere';
+    const was = base.age;
+    if (base.age > 20){ base.age = Math.max(10, Math.round(base.age*0.6/5)*5); reasons.push('To gennemgange i træk gik skævt, så jeg sænker alderen fra ' + was + ' til ' + base.age + ' minutter. Alder er den sværeste variabel, og den er næsten altid den rigtige at skrue ned på først.'); }
+    else if (base.len > 120){ const w = base.len; base.len = roundTo(base.len*0.7,25); reasons.push('To gennemgange i træk gik skævt, og alderen er allerede lav. Derfor forkorter jeg sporet fra ' + w + ' til ' + base.len + ' m.'); }
+    else if (base.corners > 1){ base.corners--; reasons.push('To gennemgange i træk gik skævt. Jeg tager et knæk ud, så sporet bliver enklere at holde.'); }
+    else { reasons.push('To gennemgange i træk gik skævt, men sporet er allerede på det letteste niveau. Gentag det, og overvej om bund, vind eller vejr var problemet frem for sporet selv.'); }
+  } else if (fails === 1){
+    changed = 'gentag';
+    reasons.push('Sidste gennemgang gav ' + last.r.pct + ' % på sporet' +
+      (last.r.found < last.r.total ? ' og ' + (last.r.total-last.r.found) + ' genstand(e) blev ikke fundet' : '') +
+      '. Gentag samme niveau, så hunden får en succesoplevelse, inden du skruer op igen.');
+  } else {
+    const idx = (streak - 1 + (skip || 0)) % CYCLE.length;
+    changed = CYCLE[idx];
+    const capped = [];
+    const tryChange = c => {
+      if (c === 'alder' && base.age < 240){ const w = base.age; base.age = bumpAge(base.age); reasons.push('Alderen går fra ' + w + ' til ' + base.age + ' minutter. Et ældre spor har svagere duft og er den vigtigste variabel at opbygge.'); return true; }
+      if (c === 'længde' && base.len < 600){ const w = base.len; base.len = Math.min(600, roundTo(base.len*1.4,25)); reasons.push('Længden går fra ' + w + ' til ' + base.len + ' m, så hunden skal holde koncentrationen længere.'); return true; }
+      if (c === 'knæk' && base.corners < 4){ base.corners++; reasons.push('Et knæk mere, i alt ' + base.corners + '. Knæk er der, hvor de fleste hunde taber sporet, så de skal trænes gradvist.'); return true; }
+      if (c === 'genstande' && base.objs < 5){ base.objs++; reasons.push('En genstand mere, i alt ' + base.objs + '. Flere genstande kræver, at hunden bliver ved med at markere hele vejen.'); return true; }
+      if (c === 'bund'){
+        const cur = base.ground, i = GLADDER.indexOf(cur);
+        const next = i >= 0 && i < GLADDER.length-1 ? GLADDER[i+1] : null;
+        if (next){ base.ground = next; reasons.push('Bunden skifter fra ' + cur + ' til ' + next + ', som holder dårligere på duften.'); return true; }
+      }
+      capped.push(c); return false;
+    };
+    if (!tryChange(changed)){
+      const alt = CYCLE.filter(c => c !== changed);
+      for (const c of alt){ if (tryChange(c)){ changed = c; break; } }
+      if (capped.length && reasons.length === 0){
+        changed = 'alder'; const w = base.age; base.age = Math.min(360, base.age + 45);
+        reasons.push('Du er på det højeste niveau, appen regner med. Alderen går fra ' + w + ' til ' + base.age + ' minutter — derfra er det krydsspor og forstyrrelser, der er næste skridt.');
+      }
+    }
+    reasons.unshift(streak === 1
+      ? 'Sidste gennemgang var bestået med ' + last.r.pct + ' % på sporet. Så skruer vi op ét sted.'
+      : streak + ' gennemgange i træk er bestået. Så skruer vi op ét sted.');
+  }
+  reasons.push('Alt andet holdes uændret med vilje: ændrer du flere ting på én gang, kan du ikke se, hvad der gjorde sporet svært.');
+  return finish(base, changed, reasons, h);
+}
+
+function finish(base, changed, reasons, h){
+  const legs = base.corners + 1;
+  const legLen = roundTo(base.len/legs, 5);
+  const total = legs * legLen;
+  /* knækkenes placering, så genstande ikke lander oven i et knæk */
+  const corners = [];
+  for (let i=1;i<legs;i++) corners.push(i*legLen);
+  const objAt = [];
+  for (let i=1;i<=base.objs;i++){
+    let d = Math.round(total * i/base.objs);
+    if (i < base.objs){
+      corners.forEach(c => { if (Math.abs(d-c) < 12) d = Math.max(10, Math.round(c - legLen*0.4)); });
+    } else d = total;        /* sidste genstand ligger altid ved sporets ende */
+    objAt.push(d);
+  }
+  const steps = [];
+  let at = 0;
+  for (let i=0;i<legs;i++){
+    const side = i % 2 === 0 ? 'højre' : 'venstre';
+    steps.push({ at, txt: i === 0 ? 'Start: gå ' + legLen + ' m ligeud' : 'Gå ' + legLen + ' m' });
+    const legEnd = at + legLen;
+    objAt.forEach((d,k) => {
+      if (k === base.objs-1) return;
+      if (d > at && d <= legEnd) steps.push({ at:d, txt:'Læg genstand ' + (k+1) + ' (ved ' + d + ' m)' });
+    });
+    at = legEnd;
+    if (i < legs-1) steps.push({ at, txt:'Knæk til ' + side + ' (ca. 90°)' });
+  }
+  steps.push({ at: total, txt:'Slut ved ' + total + ' m: læg genstand ' + base.objs + ' og marker enden' });
+  steps.sort((a,b) => a.at - b.at);
+  return { len: total, age: base.age, corners: base.corners, objs: base.objs,
+           ground: base.ground, changed, reasons, steps, h };
+}
+
+/* ---- vejrvurdering ---- */
+function wxAdvice(w){
+  if (!w) return null;
+  let score = 0; const pts = [];
+  if (w.hum != null){ if (w.hum >= 80){ score += 2; pts.push('høj luftfugtighed (' + Math.round(w.hum) + ' %) holder godt på duften'); }
+    else if (w.hum < 55){ score -= 2; pts.push('lav luftfugtighed (' + Math.round(w.hum) + ' %) tørrer sporet hurtigt ud'); } }
+  if (w.temp != null){ if (w.temp > 20){ score -= 2; pts.push(Math.round(w.temp) + ' °C er varmt og slider på duftsporet'); }
+    else if (w.temp >= 0 && w.temp <= 15){ score += 1; pts.push(Math.round(w.temp) + ' °C er gode sportemperaturer'); } }
+  if (w.wind != null){ if (w.wind > 7){ score -= 2; pts.push('kraftig vind (' + Math.round(w.wind) + ' m/s) blæser duften væk'); }
+    else if (w.wind < 3){ score += 1; pts.push('næsten vindstille'); } }
+  if (w.soilM != null && w.soilM > 0.3){ score += 1; pts.push('fugtig jordbund'); }
+  if (w.prec != null && w.prec > 1){ score -= 1; pts.push('det regner lige nu'); }
+  const lvl = score >= 2 ? 'gode' : score <= -2 ? 'svære' : 'almindelige';
+  return { lvl, score, pts, wind: w.windDeg != null ? deg2c8(w.windDeg) : null };
+}
+
+/* ---- skærm ---- */
+let SUG = null, SKIP = 0;
+
+function renderTrainCard(){
+  const el = $('trainCard');
+  const s = suggest(0);
+  el.hidden = false;
+  el.innerHTML = '<h2>Næste træning</h2>' +
+    '<div style="font-size:16px;font-weight:650;margin-bottom:4px">' +
+      s.len + ' m · ' + s.corners + ' knæk · ' + s.objs + ' genstande</div>' +
+    '<div class="small muted">Lad sporet ligge ' + s.age + ' min · ' + esc(s.ground) + '</div>' +
+    '<button class="btn sm ghost" id="openTrain" style="width:100%;margin-top:11px">Se hele forslaget</button>';
+  $('openTrain').onclick = ()=>{ SKIP = 0; openTrainer(); };
+}
+
+function openTrainer(){
+  go('train'); renderTrainer();
+  const t = TRACKS[0];
+  if (SET.wx && t) fetchWeather(t.pts[0].lat, t.pts[0].lon).then(w => { if (MODE === 'train') renderTrainer(w); });
+}
+function renderTrainer(w){
+  SUG = suggest(SKIP);
+  const s = SUG, h = s.h;
+  const ok = h.filter(x => x.v.v === 'ok').length;
+
+  $('tvLevel').innerHTML = '<h2>Hvor I er nu</h2>' + (h.length
+    ? '<div class="logrow"><div class="k">Gennemgange</div><div class="v">' + h.length + ' · ' + ok + ' bestået</div></div>' +
+      '<div class="logrow"><div class="k">Sidste spor</div><div class="v">' + h[h.length-1].len + ' m, ' +
+        h[h.length-1].age + ' min gammelt, ' + h[h.length-1].corners + ' knæk</div></div>' +
+      '<div class="logrow"><div class="k">Bedste resultat</div><div class="v">' + Math.max(...h.map(x=>x.r.pct)) + ' % på sporet</div></div>'
+    : '<p class="small muted" style="margin:0">Ingen gennemgange endnu. Når du har gået et spor, regner træneren videre derfra.</p>');
+
+  const chg = { 'alder':'Alderen', 'længde':'Længden', 'knæk':'Antal knæk', 'genstande':'Antal genstande',
+                'bund':'Bunden', 'gentag':'Ingenting — gentag', 'lettere':'Ét trin ned', 'start':'Udgangspunkt' };
+  $('tvPlan').innerHTML = '<h2>Forslag til næste spor</h2>' +
+    '<div class="stats" style="margin-bottom:12px">' +
+      '<div class="stat"><b>' + s.len + '</b><span>meter</span></div>' +
+      '<div class="stat"><b>' + s.age + '</b><span>min hviletid</span></div>' +
+      '<div class="stat"><b>' + s.corners + '/' + s.objs + '</b><span>knæk/genst.</span></div>' +
+    '</div>' +
+    '<div class="logrow"><div class="k">Bund</div><div class="v">' + esc(s.ground) + '</div></div>' +
+    '<div class="logrow"><div class="k">Det ændrede</div><div class="v">' + (chg[s.changed] || s.changed) + '</div></div>' +
+    '<h2 style="margin-top:14px">Sådan lægger du det</h2><ol class="course">' +
+      s.steps.map(x => '<li>' + esc(x.txt) + '</li>').join('') + '</ol>' +
+    (w === undefined ? '<p class="small muted" style="margin:12px 0 0">Henter vejret…</p>' : wxBlock(w, s));
+
+  $('tvWhy').innerHTML = '<h2>Hvorfor netop det</h2><ul class="course" style="list-style:disc">' +
+    s.reasons.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>';
+
+  const recent = h.slice(-6).reverse();
+  $('tvHist').innerHTML = '<h2>De seneste gennemgange</h2>' + (recent.length
+    ? recent.map(x => '<div class="logrow"><div class="k">' + fmtDate(x.time) + '</div><div class="v">' +
+        '<span style="color:' + x.v.c + '">' + x.v.txt + '</span> · ' + x.r.pct + ' % · ' + x.len + ' m · ' +
+        x.age + ' min · ' + x.r.found + '/' + x.r.total + ' genstande</div></div>').join('')
+    : '<p class="small muted" style="margin:0">Ingen endnu.</p>');
+}
+function wxBlock(w, s){
+  const a = wxAdvice(w);
+  if (!a) return '<p class="small muted" style="margin:12px 0 0">Vejret kunne ikke hentes. Vurdér selv forholdene — tørt, varmt og blæsende gør sporet markant sværere.</p>';
+  let txt = 'Forholdene lige nu er <b>' + a.lvl + '</b>: ' + a.pts.join(', ') + '.';
+  if (a.lvl === 'svære') txt += ' Overvej at skære hviletiden ned til ca. ' + Math.max(5, Math.round(s.age*0.6/5)*5) + ' min i dag.';
+  if (a.lvl === 'gode') txt += ' Du kan roligt gå efter den fulde hviletid — og gerne lidt mere, hvis det går let.';
+  if (a.wind) txt += ' Vinden kommer fra ' + a.wind + '; læg gerne sporet på tværs af vinden, så hunden ikke bare kan vejre sig frem.';
+  return '<div class="note" style="margin-top:12px">' + txt + '</div>';
+}
+$('tvSkip').onclick = ()=>{ SKIP++; renderTrainer(); toast('Nyt forslag'); };
+$('tvStart').onclick = ()=>{
+  PLAN = SUG;
+  initAudio();
+  REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };
+  go('rec'); drawRec(); tickRec(); renderPlan();
+};
+
+/* ---- plan under optagelse ---- */
+let PLAN = null;
+function renderPlan(){
+  const el = $('recPlan');
+  if (!PLAN){ el.hidden = true; return; }
+  el.hidden = false;
+  const d = REC ? REC.dist : 0;
+  const next = PLAN.steps.find(x => x.at > d - 1);
+  const done = PLAN.steps.filter(x => x.at <= d - 1).length;
+  el.innerHTML = '<h2>Plan · ' + PLAN.len + ' m · ' + PLAN.corners + ' knæk · ' + PLAN.objs + ' genstande</h2>' +
+    (next
+      ? '<div style="font-size:16px;font-weight:650">' + esc(next.txt) + '</div>' +
+        '<div class="small muted" style="margin-top:3px">' + (next.at - d < 1 ? 'nu' : 'om ' + Math.round(next.at - d) + ' m') + ' · trin ' + (done+1) + ' af ' + PLAN.steps.length + '</div>'
+      : '<div style="font-size:16px;font-weight:650">Sporet er lagt færdigt – tryk Gem spor</div>') +
+    '<div class="small muted" style="margin-top:6px">Hviletid bagefter: ' + PLAN.age + ' min</div>';
+}
+
 /* ========================= START ========================= */
 load();
 applyTheme();
 initSettings();
-renderHome();
+renderHomeAll();
 go('home');
 window.addEventListener('beforeunload', e => {
   if ((MODE === 'rec' && REC && REC.pts.length > 1) || MODE === 'follow'){ e.preventDefault(); e.returnValue = ''; }

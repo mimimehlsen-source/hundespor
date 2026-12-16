@@ -15,6 +15,9 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Sporets forløb** – genereres automatisk ud fra sporets geometri
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang
+- **Træner** – foreslår næste spor ud fra historikken: længde, hviletid, antal knæk og genstande
+  samt bund, med en trin-for-trin plan for, hvordan sporet lægges. Kun én variabel ændres ad gangen,
+  og kun efter en vellykket gennemgang. Dagens vejr indgår i vurderingen
 - Virker offline, kan installeres på hjemmeskærmen, eksport til GPX og tekst
 
 ## Privatliv

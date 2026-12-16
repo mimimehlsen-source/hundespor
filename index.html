@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Hundespor</title>
+<meta name="claude:search" content="Hundespor er en web-app til sporarbejde med hund. Man optager et spor med telefonens GPS, markerer genstande og knæk undervejs, og går sporet igen bagefter mens appen viser afvigelsen i meter og vibrerer, hvis man kommer mere end 5 meter væk. Den viser et kort over sporet, holder styr paa sporets alder og gemmer resultater for hver gennemgang.">
+<meta name="theme-color" content="#0b100d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hundespor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#0b100d; --panel:#141c17; --panel2:#1b251e; --line:#2a362e;
+  --txt:#e9f1eb; --muted:#8fa397;
+  --ok:#3ddc84; --warn:#ffb020; --bad:#ff5252; --accent:#4da3ff;
+  --r:14px;
+}
+html[data-theme="light"]{
+  --bg:#eef2ef; --panel:#ffffff; --panel2:#f2f6f3; --line:#d2dcd5;
+  --txt:#10180f; --muted:#5a6b5f;
+  --ok:#0a8f45; --warn:#9a6300; --bad:#c30000; --accent:#0b5fc0;
+}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  font-size:16px;line-height:1.4;overscroll-behavior:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select:none;user-select:none;
+}
+.app{display:flex;flex-direction:column;height:100dvh;max-width:700px;margin:0 auto}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);flex:0 0 auto}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.2px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);width:38px;height:38px;border-radius:11px;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto}
+main{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:14px;display:flex;flex-direction:column;gap:12px}
+main.nopad{padding:0;gap:0}
+.screen{display:none;flex-direction:column;gap:12px;min-height:100%}
+.screen.on{display:flex}
+
+button{font-family:inherit;font-size:16px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;width:100%;padding:16px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel);color:var(--txt);font-weight:650;cursor:pointer}
+.btn:active{transform:scale(.985)}
+.btn.primary{background:var(--ok);border-color:var(--ok);color:#06180e;font-size:18px;padding:20px}
+html[data-theme="light"] .btn.primary{color:#fff}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.ghost{background:transparent}
+.btn.sm{padding:11px 13px;font-size:14px;width:auto;border-radius:11px}
+.btn:disabled{opacity:.4}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+
+.card,.stats,.dev,.chips,.row,.btn{flex:0 0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.card h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.tiny{font-size:12px}
+.center{text-align:center}
+
+.gpsbar{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);padding:7px 14px;background:var(--panel2);border-bottom:1px solid var(--line);flex:0 0 auto}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+.dot.g{background:var(--ok)} .dot.y{background:var(--warn)} .dot.r{background:var(--bad)}
+.dot.blink{animation:bl 1.4s infinite}
+@keyframes bl{0%,100%{opacity:1}50%{opacity:.25}}
+
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-radius:var(--r);overflow:hidden;border:1px solid var(--line)}
+.stat{background:var(--panel);padding:11px 8px;text-align:center}
+.stat b{display:block;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.stat span{display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-top:2px}
+
+.mapwrap canvas{display:block;width:100%;height:100%;touch-action:none;background:var(--panel2)}
+.mapwrap{position:relative;flex:1 1 auto;min-height:180px;border-radius:var(--r);overflow:hidden;border:1px solid var(--line)}
+.mapbtns{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:6px}
+.mapbtns .iconbtn{width:36px;height:36px;font-size:15px;background:var(--panel);opacity:.93}
+
+.dev{background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:12px;text-align:center;transition:background .15s,border-color .15s}
+.dev.on{border-color:var(--ok)}
+.dev.off{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 16%,var(--panel))}
+.dev.pre{border-color:var(--accent)}
+.dev .n{font-size:70px;line-height:.95;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-3px}
+.dev .u{font-size:22px;font-weight:600;color:var(--muted);margin-left:2px}
+.dev .lbl{font-size:15px;font-weight:650;margin-top:4px;min-height:21px}
+.dev .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12.5px;display:flex;align-items:center;gap:5px}
+.chip.found{background:color-mix(in srgb,var(--ok) 22%,var(--panel2));border-color:var(--ok);color:var(--txt)}
+
+.item{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer}
+.item .meta{flex:1;min-width:0}
+.item .nm{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .sb{font-size:12.5px;color:var(--muted);margin-top:1px}
+.item .arrow{color:var(--muted);font-size:18px}
+
+label.fld{display:block;margin-bottom:12px}
+label.fld span{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+input[type=text],input[type=number],select{width:100%;padding:12px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:16px;font-family:inherit;-webkit-user-select:text;user-select:text}
+input[type=range]{width:100%;accent-color:var(--ok)}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.sw:last-child{border-bottom:0}
+.sw .t{font-size:15px}
+.sw .d{font-size:12px;color:var(--muted);margin-top:1px}
+.toggle{position:relative;width:50px;height:30px;flex:0 0 auto;background:var(--panel2);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:background .15s}
+.toggle::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.toggle[aria-checked=true]{background:var(--ok);border-color:var(--ok)}
+.toggle[aria-checked=true]::after{transform:translateX(20px);background:#fff}
+
+
+textarea{width:100%;padding:12px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:16px;font-family:inherit;min-height:76px;resize:vertical;-webkit-user-select:text;user-select:text}
+.pick{display:flex;flex-wrap:wrap;gap:7px}
+.pick button{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:8px 13px;font-size:13.5px;cursor:pointer;font-weight:550}
+.pick button[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#06180e;font-weight:700}
+html[data-theme="light"] .pick button[aria-pressed=true]{color:#fff}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wx{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.wx div{background:var(--panel2);padding:9px 11px;font-size:13px}
+.wx div b{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.logrow{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.logrow:last-child{border-bottom:0}
+.logrow .k{color:var(--muted);flex:0 0 38%;max-width:140px}
+.logrow .v{flex:1;font-weight:550}
+ol.course{margin:0;padding-left:20px;font-size:14px}
+ol.course li{margin-bottom:5px}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.sheet.on{display:flex}
+.sheet .inner{background:var(--panel);width:100%;max-width:700px;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.sheet h3{margin:0 0 12px;font-size:18px}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));background:var(--ok);color:#06180e;padding:13px 20px;border-radius:999px;font-weight:700;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center;font-size:15px}
+html[data-theme="light"] .toast{color:#fff}
+.toast.on{opacity:1}
+.toast.bad{background:var(--bad);color:#fff}
+
+.flash{position:fixed;inset:0;background:var(--bad);opacity:0;pointer-events:none;z-index:40;transition:opacity .12s}
+.flash.on{opacity:.3}
+
+.note{background:color-mix(in srgb,var(--warn) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:11px;padding:11px 13px;font-size:13.5px}
+.empty{text-align:center;color:var(--muted);padding:26px 14px;font-size:14.5px}
+hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <button class="iconbtn" id="back" hidden>‹</button>
+    <h1 id="title">Hundespor</h1>
+    <button class="iconbtn" id="gear">⚙</button>
+  </header>
+  <div class="gpsbar" id="gpsbar" hidden>
+    <span class="dot" id="gpsdot"></span>
+    <span id="gpstxt">Venter på GPS…</span>
+  </div>
+  <main id="main">
+
+    <!-- ============ HJEM ============ -->
+    <section class="screen on" id="s-home">
+      <button class="btn" id="install" hidden style="border-color:var(--accent);color:var(--accent)">⬇&nbsp; Installér appen på hjemmeskærmen</button>
+      <button class="btn primary" id="newTrack">＋&nbsp; Læg nyt spor</button>
+      <div id="homeList"></div>
+      <div class="tiny muted center" style="margin-top:auto;padding-top:14px">
+        Hold telefonen i hånden med skærmen tændt, mens du optager eller går et spor.
+        GPS'en stopper, hvis telefonen låses.
+      </div>
+    </section>
+
+    <!-- ============ OPTAG ============ -->
+    <section class="screen" id="s-rec">
+      <div class="stats">
+        <div class="stat"><b id="rDist">0</b><span>meter</span></div>
+        <div class="stat"><b id="rTime">0:00</b><span>varighed</span></div>
+        <div class="stat"><b id="rMarks">0</b><span>markeringer</span></div>
+      </div>
+      <div class="mapwrap"><canvas id="map"></canvas>
+        <div class="mapbtns">
+          <button class="iconbtn" data-zoom="in">＋</button>
+          <button class="iconbtn" data-zoom="out">−</button>
+          <button class="iconbtn" data-zoom="fit">⤢</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" id="mGenstand" style="flex:2">🎯 Genstand</button>
+        <button class="btn" id="mKnaek">↳ Knæk</button>
+      </div>
+      <div class="row">
+        <button class="btn ghost sm" id="recCancel" style="flex:1">Kassér</button>
+        <button class="btn primary" id="recSave" style="flex:2;padding:16px">Gem spor</button>
+      </div>
+    </section>
+
+
+    <!-- ============ LOGBOG / GEM ============ -->
+    <section class="screen" id="s-save">
+      <div class="card">
+        <h2>Spor</h2>
+        <label class="fld"><span>Navn</span><input type="text" id="lgName" placeholder="Spor 16. dec 14:32"></label>
+        <label class="fld" style="margin-bottom:0"><span>Sted</span><input type="text" id="lgPlace" placeholder="Fx Marken bag skoven"></label>
+      </div>
+      <div class="card">
+        <h2>Bund</h2>
+        <div class="pick" id="lgGround"></div>
+      </div>
+      <div class="card">
+        <h2>Vind</h2>
+        <label class="fld"><span>Vinden kommer fra</span><div class="pick" id="lgWind"></div></label>
+        <div class="g2">
+          <label class="fld" style="margin-bottom:0"><span>Vindstyrke (m/s)</span><input type="number" id="lgWindSpd" inputmode="decimal" step="0.1" min="0"></label>
+          <label class="fld" style="margin-bottom:0"><span>Temperatur (°C)</span><input type="number" id="lgTemp" inputmode="decimal" step="0.1"></label>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Vejr</h2>
+        <div class="pick" id="lgSky"></div>
+        <div id="lgWxBox" style="margin-top:12px"></div>
+        <button class="btn sm ghost" id="lgWxGet" style="width:100%;margin-top:10px">Hent vejret for lokationen igen</button>
+      </div>
+      <div class="card">
+        <h2>Noter</h2>
+        <label class="fld"><span>Hund / fører</span><input type="text" id="lgDog" placeholder="Fx Bella"></label>
+        <label class="fld" style="margin-bottom:0"><span>Bemærkninger</span><textarea id="lgNotes" placeholder="Fx dug på græsset, sporet lagt mod vinden, 3 knæk"></textarea></label>
+      </div>
+      <div class="card" id="lgCourseBox"></div>
+      <div class="row">
+        <button class="btn ghost sm" id="lgCancel" style="flex:1">Tilbage</button>
+        <button class="btn primary" id="lgSave" style="flex:2;padding:16px">Gem</button>
+      </div>
+    </section>
+
+    <!-- ============ GÅ SPOR ============ -->
+    <section class="screen" id="s-follow">
+      <div class="dev" id="devBox">
+        <div><span class="n" id="devN">–</span><span class="u" id="devU">m</span></div>
+        <div class="lbl" id="devLbl">Gør klar…</div>
+        <div class="sub" id="devSub"></div>
+      </div>
+      <div class="chips" id="fChips"></div>
+      <div class="mapwrap"><canvas id="map2"></canvas>
+        <div class="mapbtns">
+          <button class="iconbtn" data-zoom2="in">＋</button>
+          <button class="iconbtn" data-zoom2="out">−</button>
+          <button class="iconbtn" data-zoom2="fit">⤢</button>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="fPct">–</b><span>på sporet</span></div>
+        <div class="stat"><b id="fMax">0</b><span>max afvig.</span></div>
+        <div class="stat"><b id="fTime">0:00</b><span>tid</span></div>
+      </div>
+      <button class="btn danger" id="fStop">Afslut</button>
+    </section>
+
+    <!-- ============ SPOR-DETALJER ============ -->
+    <section class="screen" id="s-detail">
+      <div class="stats">
+        <div class="stat"><b id="dDist">0</b><span>meter</span></div>
+        <div class="stat"><b id="dMarks">0</b><span>genstande</span></div>
+        <div class="stat"><b id="dAge">–</b><span>sporalder</span></div>
+      </div>
+      <div class="mapwrap" style="min-height:220px"><canvas id="map3"></canvas>
+        <div class="mapbtns">
+          <button class="iconbtn" data-zoom3="in">＋</button>
+          <button class="iconbtn" data-zoom3="out">−</button>
+          <button class="iconbtn" data-zoom3="fit">⤢</button>
+        </div>
+      </div>
+      <button class="btn primary" id="dFollow">▶&nbsp; Gå dette spor</button>
+      <div class="card" id="dLog"></div>
+      <div class="card" id="dCourse"></div>
+      <div class="card" id="dRuns"></div>
+      <div class="row">
+        <button class="btn sm ghost" id="dTxt">Log som tekst</button>
+        <button class="btn sm ghost" id="dGpx">GPX</button>
+        <button class="btn sm ghost" id="dDelete" style="color:var(--bad)">Slet</button>
+      </div>
+    </section>
+
+    <!-- ============ INDSTILLINGER ============ -->
+    <section class="screen" id="s-set">
+      <div class="card">
+        <h2>Alarm</h2>
+        <label class="fld">
+          <span>Vibrér når jeg er mere end <b id="vThreshV">5</b> m fra sporet</span>
+          <input type="range" id="vThresh" min="2" max="25" step="1">
+        </label>
+        <label class="fld" style="margin-bottom:4px">
+          <span>Genstand regnes som fundet inden for <b id="vRadV">8</b> m</span>
+          <input type="range" id="vRad" min="3" max="25" step="1">
+        </label>
+      </div>
+      <div class="card">
+        <h2>Signal</h2>
+        <div class="sw"><div><div class="t">Vibration</div><div class="d" id="vibSupport">—</div></div><div class="toggle" id="tVib" role="switch"></div></div>
+        <div class="sw"><div><div class="t">Lyd</div><div class="d">Bip ved afvigelse og fund</div></div><div class="toggle" id="tSnd" role="switch"></div></div>
+        <div class="sw"><div><div class="t">Skærmblink</div><div class="d">Rødt blink når du er af sporet</div></div><div class="toggle" id="tFlash" role="switch"></div></div>
+      </div>
+      <div class="card">
+        <h2>GPS</h2>
+        <div class="sw"><div><div class="t">Kun alarm ved god GPS</div><div class="d">Undgå falske alarmer når nøjagtigheden er dårlig</div></div><div class="toggle" id="tAccGate" role="switch"></div></div>
+        <div class="sw"><div><div class="t">Hold skærmen tændt</div><div class="d">Forhindrer at telefonen låser under brug</div></div><div class="toggle" id="tWake" role="switch"></div></div>
+      </div>
+      <div class="card">
+        <h2>Vejr</h2>
+        <div class="sw"><div><div class="t">Hent vejret automatisk</div><div class="d">Henter temperatur, vind, fugt og jordfugt fra open-meteo.com. Din position afrundes til ca. 1 km, før den sendes.</div></div><div class="toggle" id="tWx" role="switch"></div></div>
+      </div>
+      <div class="card">
+        <h2>Visning</h2>
+        <div class="sw"><div><div class="t">Lyst tema</div><div class="d">Bedre i skarpt sollys</div></div><div class="toggle" id="tTheme" role="switch"></div></div>
+      </div>
+      <div class="card">
+        <h2>Data</h2>
+        <div class="row"><button class="btn sm ghost" id="expAll">Eksportér alt</button><button class="btn sm ghost" id="impAll">Importér</button></div>
+        <input type="file" id="impFile" accept=".json,application/json" hidden>
+        <p class="tiny muted" style="margin:10px 0 0">Spor gemmes kun på denne telefon. Eksportér for at tage backup.</p>
+      </div>
+      <div class="tiny muted center">Hundespor · v1.0</div>
+    </section>
+  </main>
+</div>
+
+<div class="sheet" id="sheet"><div class="inner" id="sheetInner"></div></div>
+<div class="toast" id="toast"></div>
+<div class="flash" id="flash"></div>
+<script>
+'use strict';
+/* ========================= HJÆLPEFUNKTIONER ========================= */
+const $ = id => document.getElementById(id);
+const R2D = 180 / Math.PI, D2R = Math.PI / 180;
+
+function mPerDeg(lat){
+  const r = lat * D2R;
+  return {
+    lat: 111132.92 - 559.82*Math.cos(2*r) + 1.175*Math.cos(4*r),
+    lon: 111412.84*Math.cos(r) - 93.5*Math.cos(3*r) + 0.118*Math.cos(5*r)
+  };
+}
+/* Projicér til lokale meter-koordinater (x=øst, y=nord) omkring et nulpunkt */
+function proj(p, o){
+  const m = o._m || (o._m = mPerDeg(o.lat));
+  return { x:(p.lon - o.lon) * m.lon, y:(p.lat - o.lat) * m.lat };
+}
+function distM(a, b){
+  const m = mPerDeg((a.lat + b.lat)/2);
+  const dx = (a.lon - b.lon) * m.lon, dy = (a.lat - b.lat) * m.lat;
+  return Math.hypot(dx, dy);
+}
+function segDist(px,py,ax,ay,bx,by){
+  const dx = bx-ax, dy = by-ay, L2 = dx*dx + dy*dy;
+  let t = L2 === 0 ? 0 : ((px-ax)*dx + (py-ay)*dy) / L2;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const cx = ax + t*dx, cy = ay + t*dy;
+  return { d: Math.hypot(px-cx, py-cy), t, cx, cy, dx, dy, L2 };
+}
+const COMPASS = ['N','NØ','Ø','SØ','S','SV','V','NV'];
+function bearingTxt(dx, dy){
+  let a = Math.atan2(dx, dy) * R2D; if (a < 0) a += 360;
+  return COMPASS[Math.round(a/45) % 8];
+}
+function fmtTime(ms){
+  const s = Math.max(0, Math.round(ms/1000));
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}`
+           : `${m}:${String(ss).padStart(2,'0')}`;
+}
+function fmtAge(ms){
+  const m = Math.round(ms/60000);
+  if (m < 1) return 'nu';
+  if (m < 60) return m + ' min';
+  const h = Math.floor(m/60);
+  return h < 24 ? h + 't ' + (m%60) + 'm' : Math.floor(h/24) + ' dage';
+}
+function ageTxt(ms){ return ms < 90000 ? 'helt friskt' : fmtAge(ms) + ' gammelt'; }
+function fmtDate(t){
+  return new Date(t).toLocaleString('da-DK',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+function trackLength(pts){
+  let L = 0; for (let i=1;i<pts.length;i++) L += distM(pts[i-1], pts[i]); return L;
+}
+
+/* ========================= DATA ========================= */
+const LS_T = 'hundespor.tracks.v1', LS_S = 'hundespor.settings.v1';
+const DEF = { thresh:5, radius:8, vib:true, snd:true, flash:true, accGate:true, wake:true, light:false, wx:true };
+let SET = Object.assign({}, DEF);
+let TRACKS = [];
+
+function load(){
+  try { const t = localStorage.getItem(LS_T); if (t) TRACKS = JSON.parse(t) || []; } catch(e){ TRACKS = []; }
+  try { const s = localStorage.getItem(LS_S); if (s) SET = Object.assign({}, DEF, JSON.parse(s)); } catch(e){}
+  if (!Array.isArray(TRACKS)) TRACKS = [];
+}
+function saveTracks(){ try { localStorage.setItem(LS_T, JSON.stringify(TRACKS)); } catch(e){ toast('Kunne ikke gemme – hukommelsen er fuld', true); } }
+function saveSet(){ try { localStorage.setItem(LS_S, JSON.stringify(SET)); } catch(e){} }
+
+/* ========================= FEEDBACK ========================= */
+const canVib = typeof navigator.vibrate === 'function';
+let audioCtx = null;
+function initAudio(){
+  if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
+  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){}
+}
+function beep(freq, dur, vol){
+  if (!SET.snd || !audioCtx) return;
+  try {
+    const t0 = audioCtx.currentTime;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol == null ? .25 : vol, t0 + .01);
+    g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t0); o.stop(t0 + dur + .02);
+  } catch(e){}
+}
+function buzz(pattern){ if (SET.vib && canVib) { try { navigator.vibrate(pattern); } catch(e){} } }
+let flashT = null;
+function doFlash(){
+  if (!SET.flash) return;
+  const f = $('flash'); f.classList.add('on');
+  clearTimeout(flashT); flashT = setTimeout(()=>f.classList.remove('on'), 140);
+}
+let toastT = null;
+function toast(msg, bad){
+  const t = $('toast'); t.textContent = msg;
+  t.classList.toggle('bad', !!bad); t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(()=>t.classList.remove('on'), 2600);
+}
+
+/* ========================= WAKE LOCK ========================= */
+let wakeLock = null;
+async function keepAwake(on){
+  try {
+    if (on && SET.wake && 'wakeLock' in navigator){
+      if (!wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', ()=>{ wakeLock = null; }); }
+    } else if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch(e){}
+}
+document.addEventListener('visibilitychange', ()=>{
+  if (document.visibilityState === 'visible' && (MODE === 'rec' || MODE === 'follow')) keepAwake(true);
+});
+
+/* ========================= KORT ========================= */
+function makeMap(canvasId){
+  const cv = $(canvasId), ctx = cv.getContext('2d');
+  const M = { cv, ctx, scale:1, ox:0, oy:0, auto:true, data:null, w:0, h:0 };
+
+  function resize(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    M.w = r.width; M.h = r.height;
+    cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return true;
+  }
+  M.resize = resize;
+
+  M.fit = function(){
+    const d = M.data; if (!d || !d.bounds) return;
+    const b = d.bounds, pad = 28;
+    const w = Math.max(b.maxx-b.minx, 40), h = Math.max(b.maxy-b.miny, 40);
+    M.scale = Math.min((M.w-pad*2)/w, (M.h-pad*2)/h);
+    M.ox = M.w/2 - (b.minx+b.maxx)/2 * M.scale;
+    M.oy = M.h/2 + (b.miny+b.maxy)/2 * M.scale;
+    M.auto = true;
+  };
+  const S = p => ({ X: p.x*M.scale + M.ox, Y: -p.y*M.scale + M.oy });
+
+  M.draw = function(data){
+    if (data) M.data = data;
+    const d = M.data; if (!d) return;
+    if (!M.w && !resize()) return;
+    if (M.auto) M.fit();
+    const cs = getComputedStyle(document.documentElement);
+    const C = n => cs.getPropertyValue(n).trim();
+    ctx.clearRect(0,0,M.w,M.h);
+    ctx.fillStyle = C('--panel2'); ctx.fillRect(0,0,M.w,M.h);
+
+    /* gitter hver 10 m */
+    const step = 10 * M.scale;
+    if (step > 14){
+      ctx.strokeStyle = C('--line'); ctx.lineWidth = 1; ctx.globalAlpha = .55; ctx.beginPath();
+      for (let x = M.ox % step; x < M.w; x += step){ ctx.moveTo(x,0); ctx.lineTo(x,M.h); }
+      for (let y = M.oy % step; y < M.h; y += step){ ctx.moveTo(0,y); ctx.lineTo(M.w,y); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+
+    /* korridor omkring sporet */
+    if (d.track && d.track.length > 1 && d.corridor){
+      ctx.strokeStyle = C('--ok'); ctx.globalAlpha = .13;
+      ctx.lineWidth = Math.max(2, d.corridor*2*M.scale);
+      ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.beginPath();
+      d.track.forEach((p,i)=>{ const s = S(p); i ? ctx.lineTo(s.X,s.Y) : ctx.moveTo(s.X,s.Y); });
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    /* lagt spor */
+    if (d.track && d.track.length){
+      ctx.strokeStyle = C('--ok'); ctx.lineWidth = 3.5; ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.beginPath();
+      d.track.forEach((p,i)=>{ const s = S(p); i ? ctx.lineTo(s.X,s.Y) : ctx.moveTo(s.X,s.Y); });
+      ctx.stroke();
+      const a = S(d.track[0]);
+      ctx.fillStyle = C('--ok'); ctx.beginPath(); ctx.arc(a.X,a.Y,6,0,7); ctx.fill();
+      ctx.fillStyle = C('--bg'); ctx.font = '700 9px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText('S', a.X, a.Y+.5);
+      if (d.track.length > 1){
+        const z = S(d.track[d.track.length-1]);
+        ctx.strokeStyle = C('--ok'); ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(z.X,z.Y,6,0,7); ctx.stroke();
+      }
+    }
+    /* min rute nu */
+    if (d.walk && d.walk.length > 1){
+      ctx.strokeStyle = C('--accent'); ctx.lineWidth = 2.5; ctx.setLineDash([7,5]);
+      ctx.beginPath();
+      d.walk.forEach((p,i)=>{ const s = S(p); i ? ctx.lineTo(s.X,s.Y) : ctx.moveTo(s.X,s.Y); });
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    /* linje til nærmeste punkt */
+    if (d.near && d.me){
+      const a = S(d.me), b = S(d.near);
+      ctx.strokeStyle = C('--bad'); ctx.lineWidth = 2; ctx.setLineDash([4,4]);
+      ctx.beginPath(); ctx.moveTo(a.X,a.Y); ctx.lineTo(b.X,b.Y); ctx.stroke(); ctx.setLineDash([]);
+    }
+    /* markeringer */
+    (d.marks || []).forEach((mk,i)=>{
+      const s = S(mk);
+      const isObj = mk.type !== 'knaek';
+      const col = mk.found ? C('--ok') : (isObj ? C('--warn') : C('--muted'));
+      ctx.lineWidth = 2;
+      if (isObj){
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(s.X,s.Y,10,0,7); ctx.fill();
+        ctx.fillStyle = C('--bg'); ctx.font = '700 11px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+        ctx.fillText(String(mk.no), s.X, s.Y+.5);
+      } else {
+        ctx.strokeStyle = col; ctx.beginPath();
+        ctx.moveTo(s.X-6,s.Y-6); ctx.lineTo(s.X+6,s.Y+6); ctx.moveTo(s.X+6,s.Y-6); ctx.lineTo(s.X-6,s.Y+6);
+        ctx.stroke();
+      }
+    });
+    /* min position */
+    if (d.me){
+      const s = S(d.me);
+      if (d.acc && d.acc*M.scale > 6){
+        ctx.fillStyle = C('--accent'); ctx.globalAlpha = .12;
+        ctx.beginPath(); ctx.arc(s.X,s.Y,d.acc*M.scale,0,7); ctx.fill(); ctx.globalAlpha = 1;
+      }
+      ctx.save(); ctx.translate(s.X,s.Y);
+      if (d.heading != null) ctx.rotate(d.heading*D2R);
+      ctx.fillStyle = C('--accent');
+      ctx.beginPath();
+      if (d.heading != null){ ctx.moveTo(0,-11); ctx.lineTo(7.5,8); ctx.lineTo(0,4); ctx.lineTo(-7.5,8); ctx.closePath(); }
+      else ctx.arc(0,0,7,0,7);
+      ctx.fill();
+      ctx.strokeStyle = C('--panel'); ctx.lineWidth = 2; ctx.stroke();
+      ctx.restore();
+    }
+    /* målestok + nord */
+    const units = [5,10,20,25,50,100,200,500];
+    let u = units.find(v => v*M.scale > 44) || 1000;
+    const px = u*M.scale;
+    ctx.strokeStyle = C('--muted'); ctx.fillStyle = C('--muted'); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(12,M.h-14); ctx.lineTo(12+px,M.h-14);
+    ctx.moveTo(12,M.h-18); ctx.lineTo(12,M.h-10); ctx.moveTo(12+px,M.h-18); ctx.lineTo(12+px,M.h-10);
+    ctx.stroke();
+    ctx.font = '600 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText(u + ' m', 12, M.h-19);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('N', M.w-18, 14);
+    ctx.beginPath(); ctx.moveTo(M.w-18,36); ctx.lineTo(M.w-18,24);
+    ctx.moveTo(M.w-22,29); ctx.lineTo(M.w-18,24); ctx.lineTo(M.w-14,29);
+    ctx.stroke();
+  };
+
+  /* zoom og panorering */
+  let pts = new Map(), lastD = 0, lastC = null;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); lastD = 0; lastC = null; });
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId);
+    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    const a = [...pts.values()];
+    if (a.length === 1){
+      M.auto = false; M.ox += e.clientX - prev.x; M.oy += e.clientY - prev.y; M.draw();
+    } else if (a.length >= 2){
+      const d = Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y);
+      const c = { x:(a[0].x+a[1].x)/2, y:(a[0].y+a[1].y)/2 };
+      if (lastD){
+        M.auto = false;
+        const k = d/lastD, r = cv.getBoundingClientRect();
+        const cx = c.x-r.left, cy = c.y-r.top;
+        M.scale *= k; M.ox = cx - (cx-M.ox)*k; M.oy = cy - (cy-M.oy)*k;
+        if (lastC){ M.ox += c.x-lastC.x; M.oy += c.y-lastC.y; }
+        M.draw();
+      }
+      lastD = d; lastC = c;
+    }
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2){ lastD = 0; lastC = null; } };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+
+  M.zoom = k => { M.auto = false; const cx = M.w/2, cy = M.h/2; M.scale *= k; M.ox = cx-(cx-M.ox)*k; M.oy = cy-(cy-M.oy)*k; M.draw(); };
+  new ResizeObserver(()=>{ if (resize()) M.draw(); }).observe(cv);
+  return M;
+}
+
+function bounds(groups){
+  let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9,any=false;
+  groups.forEach(g => (g||[]).forEach(p => {
+    any = true;
+    if (p.x<minx) minx=p.x; if (p.x>maxx) maxx=p.x;
+    if (p.y<miny) miny=p.y; if (p.y>maxy) maxy=p.y;
+  }));
+  return any ? {minx,maxx,miny,maxy} : null;
+}
+
+/* ========================= NAVIGATION ========================= */
+let MODE = 'home';
+const SCREENS = { home:'s-home', rec:'s-rec', save:'s-save', follow:'s-follow', detail:'s-detail', set:'s-set' };
+const TITLES  = { home:'Hundespor', rec:'Lægger spor', save:'Logbog', follow:'Går spor', detail:'Spor', set:'Indstillinger' };
+let prevMode = 'home';
+
+function go(m){
+  MODE = m;
+  Object.entries(SCREENS).forEach(([k,id]) => $(id).classList.toggle('on', k === m));
+  $('title').textContent = TITLES[m];
+  $('back').hidden = (m === 'home');
+  $('gear').hidden = (m !== 'home' && m !== 'set');
+  $('gpsbar').hidden = !(m === 'rec' || m === 'follow');
+  $('main').classList.toggle('nopad', false);
+  if (m === 'rec' || m === 'follow'){ startGPS(); keepAwake(true); }
+  else { stopGPS(); keepAwake(false); }
+  window.scrollTo(0,0);
+  requestAnimationFrame(()=>{ [M1,M2,M3].forEach(M => { if (M.resize()) M.draw(); }); });
+}
+$('gear').onclick = ()=>{ initAudio(); prevMode = MODE; go('set'); };
+$('back').onclick = ()=>{
+  if (MODE === 'rec'){
+    if (REC && REC.pts.length > 1) return askSave();
+    REC = null; return go('home');
+  }
+  if (MODE === 'follow'){ return confirmSheet('Afslut gennemgangen?', 'Afslut', finishFollow); }
+  if (MODE === 'save') return LOG.editing ? (go('detail'), renderDetail()) : go('rec');
+  if (MODE === 'set'){ if (prevMode === 'detail' && CUR){ go('detail'); renderDetail(); } else go('home'); return; }
+  go('home');
+};
+
+/* ========================= ARK / DIALOG ========================= */
+function sheet(html){ $('sheetInner').innerHTML = html; $('sheet').classList.add('on'); }
+function closeSheet(){ $('sheet').classList.remove('on'); }
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
+
+function confirmSheet(msg, okTxt, cb, danger){
+  sheet(`<h3>${msg}</h3><div class="row" style="margin-top:14px">
+    <button class="btn ghost" id="_no">Fortryd</button>
+    <button class="btn ${danger?'danger':'primary'}" id="_yes" style="padding:16px">${okTxt}</button></div>`);
+  $('_no').onclick = closeSheet;
+  $('_yes').onclick = ()=>{ closeSheet(); cb(); };
+}
+function inputSheet(title, val, okTxt, cb){
+  sheet(`<h3>${title}</h3><label class="fld"><input type="text" id="_in" value="${String(val).replace(/"/g,'&quot;')}"></label>
+    <div class="row"><button class="btn ghost" id="_no">Fortryd</button>
+    <button class="btn primary" id="_yes" style="padding:16px">${okTxt}</button></div>`);
+  $('_no').onclick = closeSheet;
+  $('_yes').onclick = ()=>{ const v = $('_in').value.trim(); closeSheet(); cb(v); };
+  setTimeout(()=>$('_in').focus(), 80);
+}
+
+/* ========================= GPS ========================= */
+let watchId = null, fix = null, gpsErrShown = false;
+
+function startGPS(){
+  if (watchId != null) return;
+  if (!navigator.geolocation){ setGps('Denne browser har ingen GPS', 'r'); return; }
+  setGps('Finder GPS-signal…', '', true);
+  watchId = navigator.geolocation.watchPosition(onFix, onGpsErr,
+    { enableHighAccuracy:true, maximumAge:0, timeout:25000 });
+}
+function stopGPS(){ if (watchId != null){ navigator.geolocation.clearWatch(watchId); watchId = null; } }
+function setGps(txt, cls, blink){
+  $('gpstxt').textContent = txt;
+  $('gpsdot').className = 'dot' + (cls ? ' ' + cls : '') + (blink ? ' blink' : '');
+}
+function onGpsErr(e){
+  const msgs = { 1:'Adgang til lokation er nægtet – tillad det i browserens indstillinger', 2:'Intet GPS-signal', 3:'GPS svarer ikke – prøv udendørs' };
+  setGps(msgs[e.code] || 'GPS-fejl', 'r');
+  if (!gpsErrShown && e.code === 1){ gpsErrShown = true; toast('Tillad adgang til din lokation', true); }
+}
+function onFix(pos){
+  const c = pos.coords;
+  fix = { lat:c.latitude, lon:c.longitude, acc:c.accuracy || 99, t:pos.timestamp || Date.now(),
+          heading: (c.heading != null && !isNaN(c.heading) && c.speed > .6) ? c.heading : null,
+          speed: c.speed || 0 };
+  const a = Math.round(fix.acc);
+  setGps('GPS ±' + a + ' m', a <= 10 ? 'g' : a <= 20 ? 'y' : 'r');
+  if (MODE === 'rec') recFix();
+  else if (MODE === 'follow') followFix();
+}
+
+/* ========================= OPTAG SPOR ========================= */
+let REC = null;
+const M1 = makeMap('map'), M2 = makeMap('map2'), M3 = makeMap('map3');
+
+$('newTrack').onclick = ()=>{
+  initAudio();
+  REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };
+  go('rec'); drawRec(); tickRec();
+};
+function recFix(){
+  if (!REC) return;
+  if (fix.acc > 40) return;                        /* for upræcist til at optage */
+  if (!REC.origin) REC.origin = { lat:fix.lat, lon:fix.lon };
+  const last = REC.pts[REC.pts.length-1];
+  if (!last){ REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) }); }
+  else {
+    const d = distM(last, fix);
+    if (d >= 2){ REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) }); REC.dist += d; }
+  }
+  drawRec();
+}
+function drawRec(){
+  if (!REC) return;
+  $('rDist').textContent = Math.round(REC.dist);
+  $('rMarks').textContent = REC.marks.length;
+  const o = REC.origin;
+  if (!o){ M1.draw({ track:[], marks:[], bounds:null }); return; }
+  const track = REC.pts.map(p => proj(p,o));
+  const marks = REC.marks.map(m => Object.assign(proj(m,o), { no:m.no, type:m.type }));
+  const me = fix ? proj(fix,o) : null;
+  M1.draw({ track, marks, me, acc: fix ? fix.acc : 0, heading: fix ? fix.heading : null,
+            bounds: bounds([track, marks, me?[me]:[]]) });
+}
+let recTimer = null;
+function tickRec(){
+  clearInterval(recTimer);
+  recTimer = setInterval(()=>{ if (MODE === 'rec' && REC) $('rTime').textContent = fmtTime(Date.now()-REC.t0); }, 1000);
+}
+function addMark(type){
+  if (!fix){ return toast('Venter på GPS-signal', true); }
+  if (!REC) return;
+  if (!REC.origin) REC.origin = { lat:fix.lat, lon:fix.lon };
+  const m = { lat:fix.lat, lon:fix.lon, t:Date.now(), type };
+  if (type === 'genstand') m.no = ++REC.objNo;
+  REC.marks.push(m);
+  if (!REC.pts.length) REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) });
+  buzz([60,50,60]); beep(880,.09,.2);
+  toast(type === 'genstand' ? 'Genstand ' + m.no + ' markeret' : 'Knæk markeret');
+  drawRec();
+}
+$('mGenstand').onclick = ()=>addMark('genstand');
+$('mKnaek').onclick = ()=>addMark('knaek');
+$('recCancel').onclick = ()=>confirmSheet('Kassér sporet?','Kassér',()=>{ REC=null; clearInterval(recTimer); go('home'); }, true);
+$('recSave').onclick = askSave;
+
+function askSave(){
+  if (!REC || REC.pts.length < 2) return confirmSheet('Sporet er for kort til at gemme.','Kassér',()=>{ REC=null; go('home'); }, true);
+  openLogForm(null);
+}
+
+/* ========================= HJEMMELISTE ========================= */
+function renderHome(){
+  const el = $('homeList');
+  if (!TRACKS.length){
+    el.innerHTML = '<div class="empty">Ingen spor endnu.<br>Tryk på <b>Læg nyt spor</b> og gå den rute, hunden skal følge.</div>';
+    return;
+  }
+  el.innerHTML = '<h2 style="font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:6px 2px 8px">Mine spor</h2>' +
+    TRACKS.map(t => {
+      const objs = t.marks.filter(m => m.type === 'genstand').length;
+      const best = t.runs && t.runs.length ? Math.max(...t.runs.map(r => r.pct)) : null;
+      return `<div class="item" data-open="${t.id}" style="margin-bottom:8px">
+        <div class="meta"><div class="nm">${esc(t.name)}</div>
+        <div class="sb">${t.dist} m · ${objs} genstand${objs===1?'':'e'} · ${fmtDate(t.created)}${best!=null?' · bedste '+best+'%':''}</div></div>
+        <div class="arrow">›</div></div>`;
+    }).join('');
+}
+function esc(s){ return String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c])); }
+$('homeList').addEventListener('click', e => {
+  const it = e.target.closest('[data-open]'); if (it) openTrack(it.dataset.open);
+});
+
+/* ========================= SPOR-DETALJER ========================= */
+let CUR = null, showRun = -1;
+function openTrack(id){
+  CUR = TRACKS.find(t => t.id === id); if (!CUR) return go('home');
+  showRun = -1; go('detail'); renderDetail();
+}
+function renderDetail(){
+  const t = CUR; if (!t) return;
+  $('title').textContent = t.name;
+  const objs = t.marks.filter(m => m.type === 'genstand').length;
+  $('dDist').textContent = t.dist;
+  $('dMarks').textContent = objs;
+  $('dAge').textContent = fmtAge(Date.now() - (t.laidEnd || t.created));
+  const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
+  const track = t.pts.map(p => proj(p,o));
+  const marks = t.marks.map(m => Object.assign(proj(m,o), { no:m.no, type:m.type }));
+  const walk = (showRun >= 0 && t.runs[showRun] && t.runs[showRun].path)
+             ? t.runs[showRun].path.map(p => proj({lat:p[0],lon:p[1]}, o)) : null;
+  M3.auto = true;
+  M3.draw({ track, marks, walk, corridor: SET.thresh, bounds: bounds([track, marks, walk]) });
+
+  $('dLog').innerHTML = logHtml(t);
+  $('dEditLog').onclick = ()=>openLogForm(t);
+  const ch = courseHtml(t);
+  $('dCourse').innerHTML = ch; $('dCourse').hidden = !ch;
+
+  const runs = t.runs || [];
+  $('dRuns').innerHTML = '<h2>Gennemgange</h2>' + (runs.length
+    ? runs.map((r,i) => `<div class="item" data-run="${i}" style="padding:10px 0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0">
+        <div class="meta"><div class="nm" style="font-size:15px">${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>
+        <div class="sb">${fmtDate(r.t)} · max ${r.max} m · snit ${r.avg} m · ${fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div></div>
+        <div class="arrow">${showRun===i?'◉':'○'}</div></div>`).join('')
+        + '<p class="tiny muted" style="margin:10px 0 0">Tryk på en gennemgang for at se ruten på kortet.</p>'
+    : '<div class="empty" style="padding:14px 0">Sporet er ikke gået endnu.</div>');
+}
+$('dRuns').addEventListener('click', e => {
+  const r = e.target.closest('[data-run]'); if (!r) return;
+  const i = +r.dataset.run; showRun = (showRun === i ? -1 : i); renderDetail();
+});
+$('dTxt').onclick = ()=>download(CUR.name.replace(/[^\w\-]+/g,'_') + '-logbog.txt', logText(CUR), 'text/plain;charset=utf-8');
+$('dDelete').onclick = ()=>confirmSheet('Slet "' + esc(CUR.name) + '"?','Slet',()=>{
+  TRACKS = TRACKS.filter(t => t.id !== CUR.id); saveTracks(); CUR = null; renderHome(); go('home'); toast('Sporet er slettet');
+}, true);
+$('dGpx').onclick = ()=>download(CUR.name.replace(/[^\w\-]+/g,'_') + '.gpx', toGPX(CUR), 'application/gpx+xml');
+$('dFollow').onclick = ()=>startFollow(CUR);
+
+/* ========================= GÅ SPOR ========================= */
+let FOL = null, folTimer = null;
+
+function startFollow(t){
+  initAudio();
+  const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
+  const T = t.pts.map(p => proj(p,o));
+  const cum = [0];
+  for (let i=1;i<T.length;i++) cum[i] = cum[i-1] + Math.hypot(T[i].x-T[i-1].x, T[i].y-T[i-1].y);
+  FOL = {
+    track: t, o, T, cum, total: cum[cum.length-1] || 1,
+    marks: t.marks.map(m => ({ lat:m.lat, lon:m.lon, no:m.no, type:m.type, found:false })),
+    walk: [], phase:'start', t0: Date.now(), lastIdx: null,
+    offCount: 0, alarm: false, lastBuzz: 0,
+    maxDev: 0, sumDev: 0, nDev: 0, onDev: 0, found: 0,
+    total_objs: t.marks.filter(m => m.type === 'genstand').length,
+    laid: (t.laidEnd || t.created), age: Date.now() - (t.laidEnd || t.created)
+  };
+  if (SET.wx) fetchWeather(o.lat, o.lon).then(w => { if (FOL) FOL.wx = w; });
+  go('follow');
+  $('fChips').innerHTML = '';
+  renderFollowUI(null);
+  clearInterval(folTimer);
+  folTimer = setInterval(()=>{
+    if (!FOL || FOL.phase !== 'run') return;
+    $('fTime').textContent = fmtTime(Date.now()-FOL.t0);
+    if (FOL.alarm && FOL.lastDev != null) alarmPulse(FOL.lastDev);
+  }, 500);
+}
+
+function nearestOnTrack(px, py){
+  const T = FOL.T, n = T.length - 2;
+  if (n < 0) return null;
+  let best = null, bi = -1;
+  const scan = (from, to) => {
+    for (let i = Math.max(0,from); i <= Math.min(n,to); i++){
+      const r = segDist(px, py, T[i].x, T[i].y, T[i+1].x, T[i+1].y);
+      if (!best || r.d < best.d){ best = r; bi = i; }
+    }
+  };
+  if (FOL.lastIdx != null){
+    scan(FOL.lastIdx - 25, FOL.lastIdx + 60);
+    if (!best || best.d > 30){ best = null; bi = -1; scan(0, n); }
+  } else scan(0, n);
+  if (!best) return null;
+  best.i = bi; FOL.lastIdx = bi;
+  return best;
+}
+
+function followFix(){
+  if (!FOL) return;
+  const me = proj(fix, FOL.o);
+
+  /* Fase 1: find sporets start */
+  if (FOL.phase === 'start'){
+    const d = distM(fix, FOL.track.pts[0]);
+    const sp = FOL.T[0];
+    if (d <= Math.max(10, fix.acc)){
+      FOL.phase = 'run'; FOL.t0 = Date.now(); FOL.walk = [];
+      buzz([90,80,90]); beep(1046,.12,.25); beep(1318,.12,.2);
+      toast('Sporet er i gang – god fornøjelse');
+    } else {
+      renderFollowUI({ pre:true, d, dir: bearingTxt(sp.x-me.x, sp.y-me.y) });
+      drawFollow(me, null); return;
+    }
+  }
+
+  /* Fase 2: på sporet */
+  const last = FOL.walk[FOL.walk.length-1];
+  if (!last || distM(last, fix) >= 1.5) FOL.walk.push({ lat:fix.lat, lon:fix.lon, t:fix.t });
+
+  const n = nearestOnTrack(me.x, me.y);
+  if (!n) return;
+  const dev = n.d;
+  const bad = SET.accGate && fix.acc > 20;
+
+  /* venstre/højre i forhold til sporets retning */
+  let side = 0;
+  if (n.L2 > 0){
+    const ox = me.x - n.cx, oy = me.y - n.cy;
+    side = Math.sign(n.dx*oy - n.dy*ox);   /* +1 = jeg er til venstre for sporet */
+  }
+
+  if (!bad){
+    FOL.nDev++; FOL.sumDev += dev;
+    if (dev > FOL.maxDev) FOL.maxDev = dev;
+    if (dev <= SET.thresh) FOL.onDev++;
+
+    if (dev > SET.thresh) FOL.offCount++;
+    else if (dev < SET.thresh*0.75){
+      FOL.offCount = 0;
+      if (FOL.alarm){ FOL.alarm = false; buzz(70); beep(1046,.1,.18); }
+    }
+    if (FOL.offCount >= 2) FOL.alarm = true;
+    FOL.lastDev = dev;
+    if (FOL.alarm) alarmPulse(dev);
+  }
+
+  /* genstande fundet */
+  FOL.marks.forEach(m => {
+    if (m.found || m.type !== 'genstand') return;
+    if (distM(fix, m) <= SET.radius){
+      m.found = true; FOL.found++;
+      buzz([70,70,70,70,260]); beep(1318,.1,.3); setTimeout(()=>beep(1760,.14,.3), 130);
+      toast('✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')');
+    }
+  });
+
+  const prog = Math.min(100, Math.round((FOL.cum[n.i] + n.t*Math.sqrt(n.L2)) / FOL.total * 100));
+  renderFollowUI({ dev, side, bad, prog });
+  drawFollow(me, { x:n.cx, y:n.cy });
+}
+
+function alarmPulse(dev){
+  const now = Date.now(), k = dev / SET.thresh;
+  const iv = k > 4 ? 700 : k > 2 ? 1100 : 2000;
+  if (now - FOL.lastBuzz < iv) return;
+  FOL.lastBuzz = now;
+  if (k > 4){ buzz([450,110,450,110,450]); beep(262,.2,.35); doFlash(); }
+  else if (k > 2){ buzz([320,120,320]); beep(330,.16,.3); doFlash(); }
+  else { buzz([240]); beep(392,.14,.26); }
+}
+
+function renderFollowUI(s){
+  const box = $('devBox'), N = $('devN'), U = $('devU'), L = $('devLbl'), SB = $('devSub');
+  if (!s){ N.textContent = '–'; U.textContent = ''; L.textContent = 'Venter på GPS…'; SB.textContent = ''; box.className = 'dev'; return; }
+  if (s.pre){
+    box.className = 'dev pre';
+    N.textContent = Math.round(s.d); U.textContent = 'm';
+    L.textContent = 'Gå til sporets start · ' + s.dir;
+    SB.textContent = 'Optagelsen starter automatisk, når du er ved startpunktet';
+    return;
+  }
+  const d = s.dev;
+  box.className = 'dev ' + (s.bad ? '' : d > SET.thresh ? 'off' : 'on');
+  N.textContent = d < 10 ? d.toFixed(1) : Math.round(d);
+  U.textContent = 'm';
+  if (s.bad) L.textContent = 'Dårligt GPS-signal – alarm sat på pause';
+  else if (d <= SET.thresh) L.textContent = '✔ På sporet';
+  else L.textContent = 'Af sporet – gå mod ' + (s.side > 0 ? 'HØJRE' : s.side < 0 ? 'VENSTRE' : 'sporet');
+  SB.textContent = s.prog + ' % af sporet · sporet er ' + ageTxt(Date.now() - FOL.laid);
+  $('fPct').textContent = FOL.nDev ? Math.round(FOL.onDev/FOL.nDev*100) + '%' : '–';
+  $('fMax').textContent = Math.round(FOL.maxDev) + ' m';
+  $('fChips').innerHTML = FOL.marks.filter(m => m.type === 'genstand')
+    .map(m => `<span class="chip${m.found?' found':''}">${m.found?'✔':'○'} Genstand ${m.no}</span>`).join('')
+    || '<span class="chip">Ingen genstande på dette spor</span>';
+}
+
+function drawFollow(me, near){
+  const T = FOL.T;
+  const marks = FOL.marks.map(m => Object.assign(proj(m, FOL.o), { no:m.no, type:m.type, found:m.found }));
+  const walk = FOL.walk.map(p => proj(p, FOL.o));
+  M2.draw({ track:T, marks, walk, me, near, acc: fix.acc, heading: fix.heading,
+            corridor: SET.thresh,
+            bounds: bounds([T, marks, [me]]) });
+}
+
+$('fStop').onclick = ()=>confirmSheet('Afslut gennemgangen?','Afslut', finishFollow);
+
+function finishFollow(){
+  if (!FOL){ return go('home'); }
+  clearInterval(folTimer);
+  if (FOL) FOL.alarm = false;
+  buzz(0);
+  const f = FOL, t = f.track;
+  const dur = Date.now() - f.t0;
+  if (f.phase === 'run' && f.nDev > 3){
+    const run = {
+      t: Date.now(), dur, age: f.age,
+      pct: Math.round(f.onDev/f.nDev*100),
+      max: Math.round(f.maxDev),
+      avg: Math.round(f.sumDev/f.nDev*10)/10,
+      found: f.found, total: f.total_objs, wx: f.wx || null,
+      path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
+    };
+    t.runs = t.runs || [];
+    t.runs.unshift(run);
+    if (t.runs.length > 12) t.runs.length = 12;
+    t.runs.forEach((r,i) => { if (i > 3) delete r.path; });
+    saveTracks();
+    FOL = null; CUR = t; go('detail'); renderDetail(); renderHome();
+    sheet(`<h3>Resultat</h3>
+      <div class="stats" style="margin-bottom:12px">
+        <div class="stat"><b>${run.pct}%</b><span>på sporet</span></div>
+        <div class="stat"><b>${run.max} m</b><span>max afvigelse</span></div>
+        <div class="stat"><b>${run.found}/${run.total}</b><span>genstande</span></div>
+      </div>
+      <p class="small muted" style="margin:0 0 14px">Gennemsnitlig afvigelse ${run.avg} m over ${fmtTime(dur)}. Sporet var ${ageTxt(run.age)}.${run.wx?' Vejr: '+((WMO[run.wx.code]||'')+', '+(run.wx.temp!=null?run.wx.temp+' °C':'')+(run.wx.wind!=null?', vind '+run.wx.wind+' m/s':'')):''}</p>
+      <button class="btn primary" id="_ok">OK</button>`);
+    $('_ok').onclick = closeSheet;
+  } else {
+    FOL = null; CUR = t; go('detail'); renderDetail();
+  }
+}
+
+/* ========================= EKSPORT ========================= */
+function download(name, data, mime){
+  try {
+    const url = URL.createObjectURL(new Blob([data], { type: mime || 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 2000);
+  } catch(e){ toast('Kunne ikke downloade her', true); }
+}
+function toGPX(t){
+  const x = s => esc(s);
+  let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Hundespor" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(t.name)}</name><time>${new Date(t.created).toISOString()}</time></metadata>\n`;
+  t.marks.forEach(m => {
+    g += `<wpt lat="${m.lat}" lon="${m.lon}"><name>${m.type==='genstand'?'Genstand '+m.no:'Knæk'}</name><time>${new Date(m.t).toISOString()}</time></wpt>\n`;
+  });
+  g += `<trk><name>${x(t.name)}</name><trkseg>\n`;
+  t.pts.forEach(p => { g += `<trkpt lat="${p.lat}" lon="${p.lon}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
+  return g + '</trkseg></trk>\n</gpx>\n';
+}
+$('expAll').onclick = ()=>{
+  if (!TRACKS.length) return toast('Ingen spor at eksportere', true);
+  download('hundespor-backup-' + new Date().toISOString().slice(0,10) + '.json',
+    JSON.stringify({ app:'hundespor', v:1, exported:Date.now(), tracks:TRACKS }, null, 1), 'application/json');
+};
+$('impAll').onclick = ()=>$('impFile').click();
+$('impFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try {
+      const d = JSON.parse(r.result);
+      const inc = Array.isArray(d) ? d : d.tracks;
+      if (!Array.isArray(inc)) throw 0;
+      let n = 0;
+      inc.forEach(t => {
+        if (!t || !Array.isArray(t.pts) || !t.pts.length) return;
+        if (TRACKS.some(x => x.id === t.id)) return;
+        t.marks = t.marks || []; t.runs = t.runs || [];
+        TRACKS.unshift(t); n++;
+      });
+      saveTracks(); renderHome();
+      toast(n ? n + ' spor importeret' : 'Ingen nye spor i filen');
+    } catch(err){ toast('Filen kunne ikke læses', true); }
+    e.target.value = '';
+  };
+  r.readAsText(f);
+};
+
+/* ========================= INDSTILLINGER ========================= */
+function bindToggle(id, key, after){
+  const el = $(id);
+  const paint = ()=>el.setAttribute('aria-checked', String(!!SET[key]));
+  el.onclick = ()=>{ SET[key] = !SET[key]; saveSet(); paint(); if (after) after(); };
+  paint();
+}
+function applyTheme(){
+  document.documentElement.setAttribute('data-theme', SET.light ? 'light' : 'dark');
+  document.querySelector('meta[name=theme-color]').setAttribute('content', SET.light ? '#eef2ef' : '#0b100d');
+  [M1,M2,M3].forEach(M => M.draw());
+}
+function initSettings(){
+  $('vThresh').value = SET.thresh; $('vThreshV').textContent = SET.thresh;
+  $('vRad').value = SET.radius;   $('vRadV').textContent = SET.radius;
+  $('vThresh').oninput = e => { SET.thresh = +e.target.value; $('vThreshV').textContent = SET.thresh; saveSet(); };
+  $('vRad').oninput   = e => { SET.radius = +e.target.value; $('vRadV').textContent = SET.radius; saveSet(); };
+  bindToggle('tVib','vib', ()=>{ if (SET.vib) buzz([120]); });
+  bindToggle('tSnd','snd', ()=>{ initAudio(); if (SET.snd) beep(880,.1,.2); });
+  bindToggle('tFlash','flash');
+  bindToggle('tAccGate','accGate');
+  bindToggle('tWake','wake');
+  bindToggle('tWx','wx');
+  bindToggle('tTheme','light', applyTheme);
+  $('vibSupport').textContent = canVib ? 'Understøttes på denne telefon' : 'Understøttes ikke i browseren her – brug lyd i stedet';
+  if (!canVib) $('tVib').style.opacity = '.45';
+}
+
+/* ========================= ZOOM-KNAPPER ========================= */
+function zoomBtns(attr, M){
+  document.querySelectorAll('[' + attr + ']').forEach(b => {
+    b.onclick = ()=>{ const a = b.getAttribute(attr);
+      if (a === 'fit'){ M.auto = true; M.draw(); } else M.zoom(a === 'in' ? 1.5 : 1/1.5); };
+  });
+}
+zoomBtns('data-zoom', M1); zoomBtns('data-zoom2', M2); zoomBtns('data-zoom3', M3);
+
+
+/* ========================= VEJR, BUND OG LOGBOG ========================= */
+const GROUNDS = ['Kort græs','Langt græs','Eng','Pløjemark','Stubmark','Vintersæd','Skovbund','Nåleskov','Mos og lyng','Sand','Grus / sti','Asfalt','Vådt / sumpet','Sne','Frossen jord'];
+const C16 = ['N','NNØ','NØ','ØNØ','Ø','ØSØ','SØ','SSØ','S','SSV','SV','VSV','V','VNV','NV','NNV'];
+const WIND8 = ['N','NØ','Ø','SØ','S','SV','V','NV','Stille'];
+const SKY = ['Klart','Letskyet','Skyet','Overskyet','Tåge','Regn','Byger','Sne'];
+
+function bearDeg(dx, dy){ let a = Math.atan2(dx, dy) * R2D; if (a < 0) a += 360; return a; }
+function bear16(dx, dy){ return C16[Math.round(bearDeg(dx,dy)/22.5) % 16]; }
+function deg2c8(d){ return WIND8[Math.round(d/45) % 8]; }
+
+const WMO = {0:'Klart',1:'Overvejende klart',2:'Letskyet',3:'Overskyet',45:'Tåge',48:'Rimtåge',
+ 51:'Let støvregn',53:'Støvregn',55:'Kraftig støvregn',56:'Underkølet støvregn',57:'Underkølet støvregn',
+ 61:'Let regn',63:'Regn',65:'Kraftig regn',66:'Underkølet regn',67:'Underkølet regn',
+ 71:'Let snefald',73:'Snefald',75:'Kraftigt snefald',77:'Snekorn',
+ 80:'Lette byger',81:'Byger',82:'Kraftige byger',85:'Snebyger',86:'Kraftige snebyger',
+ 95:'Tordenvejr',96:'Torden med hagl',99:'Torden med hagl'};
+function wmoSky(c){
+  const t = WMO[c] || '';
+  if (/torden|byger/i.test(t)) return 'Byger';
+  if (/sne/i.test(t)) return 'Sne';
+  if (/regn/i.test(t)) return 'Regn';
+  if (/tåge/i.test(t)) return 'Tåge';
+  if (/overskyet/i.test(t)) return 'Overskyet';
+  if (/letskyet|overvejende/i.test(t)) return 'Letskyet';
+  if (/klart/i.test(t)) return 'Klart';
+  return '';
+}
+
+/* Henter vejret fra open-meteo.com. Koordinaterne afrundes til ~1 km, så der
+   ikke sendes en præcis position ud af telefonen. Kræver netforbindelse. */
+async function fetchWeather(lat, lon){
+  if (!SET.wx) return null;
+  const la = Math.round(lat*100)/100, lo = Math.round(lon*100)/100;
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + la + '&longitude=' + lo +
+    '&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,cloud_cover,' +
+    'surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m' +
+    '&hourly=soil_temperature_0cm,soil_moisture_0_to_1cm&forecast_days=1&wind_speed_unit=ms&timezone=auto';
+  const ctl = new AbortController();
+  const to = setTimeout(()=>ctl.abort(), 9000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    clearTimeout(to);
+    if (!r.ok) throw 0;
+    const j = await r.json();
+    const c = j.current || {};
+    let soilT = null, soilM = null;
+    if (j.hourly && j.hourly.time){
+      const now = Date.now();
+      let bi = 0, bd = Infinity;
+      j.hourly.time.forEach((ts,i)=>{ const d = Math.abs(new Date(ts).getTime()-now); if (d < bd){ bd = d; bi = i; } });
+      soilT = j.hourly.soil_temperature_0cm ? j.hourly.soil_temperature_0cm[bi] : null;
+      soilM = j.hourly.soil_moisture_0_to_1cm ? j.hourly.soil_moisture_0_to_1cm[bi] : null;
+    }
+    return {
+      t: Date.now(), temp: c.temperature_2m, hum: c.relative_humidity_2m, dew: c.dew_point_2m,
+      prec: c.precipitation, code: c.weather_code, cloud: c.cloud_cover, pres: c.surface_pressure,
+      wind: c.wind_speed_10m, windDeg: c.wind_direction_10m, gust: c.wind_gusts_10m,
+      soilT: soilT, soilM: soilM
+    };
+  } catch(e){ clearTimeout(to); return null; }
+}
+function wxHtml(w){
+  if (!w) return '<p class="small muted" style="margin:0">Vejret er ikke hentet. Tryk på knappen nedenfor, når du har netforbindelse – eller udfyld felterne selv.</p>';
+  const n = (v,u,d) => v == null ? '–' : (d ? (+v).toFixed(d) : Math.round(v)) + (u||'');
+  return '<div class="wx">' +
+    '<div><b>Vejr</b>' + (WMO[w.code] || '–') + '</div>' +
+    '<div><b>Temperatur</b>' + n(w.temp,' °C',1) + '</div>' +
+    '<div><b>Vind</b>' + n(w.wind,' m/s',1) + (w.windDeg!=null?' fra '+deg2c8(w.windDeg):'') + '</div>' +
+    '<div><b>Vindstød</b>' + n(w.gust,' m/s',1) + '</div>' +
+    '<div><b>Luftfugtighed</b>' + n(w.hum,' %') + '</div>' +
+    '<div><b>Dugpunkt</b>' + n(w.dew,' °C',1) + '</div>' +
+    '<div><b>Nedbør nu</b>' + n(w.prec,' mm',1) + '</div>' +
+    '<div><b>Skydække</b>' + n(w.cloud,' %') + '</div>' +
+    (w.soilT != null ? '<div><b>Jordtemp. 0 cm</b>' + n(w.soilT,' °C',1) + '</div>' : '') +
+    (w.soilM != null ? '<div><b>Jordfugt 0–1 cm</b>' + n(w.soilM*100,' %') + '</div>' : '') +
+    '</div><p class="tiny muted" style="margin:8px 0 0">Hentet ' + fmtDate(w.t) + ' fra open-meteo.com</p>';
+}
+
+/* ---------- Sporets forløb ---------- */
+function dpKeep(P, eps){
+  const n = P.length, keep = new Array(n).fill(false);
+  if (n < 3){ return P.map(()=>true); }
+  keep[0] = keep[n-1] = true;
+  const st = [[0, n-1]];
+  while (st.length){
+    const [a,b] = st.pop();
+    let mi = -1, md = 0;
+    for (let i = a+1; i < b; i++){
+      const r = segDist(P[i].x, P[i].y, P[a].x, P[a].y, P[b].x, P[b].y);
+      if (r.d > md){ md = r.d; mi = i; }
+    }
+    if (md > eps && mi > 0){ keep[mi] = true; st.push([a,mi],[mi,b]); }
+  }
+  return keep;
+}
+function courseEvents(t){
+  const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
+  const P = t.pts.map(p => proj(p,o));
+  const cum = [0];
+  for (let i=1;i<P.length;i++) cum[i] = cum[i-1] + Math.hypot(P[i].x-P[i-1].x, P[i].y-P[i-1].y);
+  const keep = dpKeep(P, 7);
+  const idx = []; keep.forEach((k,i)=>{ if (k) idx.push(i); });
+  const ev = [];
+  let prevDeg = null, leg = 0;
+  for (let k=0;k<idx.length-1;k++){
+    const a = P[idx[k]], b = P[idx[k+1]];
+    const len = cum[idx[k+1]] - cum[idx[k]];
+    if (len < 8 && k > 0 && k < idx.length-2) continue;
+    const dg = bearDeg(b.x-a.x, b.y-a.y);
+    leg++;
+    let txt;
+    if (prevDeg == null) txt = 'Start mod ' + bear16(b.x-a.x, b.y-a.y) + ' – ' + Math.round(len) + ' m';
+    else {
+      let dd = ((dg - prevDeg + 540) % 360) - 180;
+      const side = dd > 0 ? 'højre' : 'venstre';
+      txt = (Math.abs(dd) >= 35 ? 'Knæk mod ' + side + ' (ca. ' + Math.round(Math.abs(dd)) + '°) – ' : 'Videre – ')
+          + Math.round(len) + ' m mod ' + bear16(b.x-a.x, b.y-a.y);
+    }
+    ev.push({ at: cum[idx[k]], order: 0, txt });
+    prevDeg = dg;
+  }
+  /* markeringer placeret på sporet */
+  t.marks.forEach(m => {
+    const q = proj(m,o);
+    let bi = 0, bd = Infinity;
+    P.forEach((p,i)=>{ const d = Math.hypot(p.x-q.x, p.y-q.y); if (d < bd){ bd = d; bi = i; } });
+    ev.push({ at: cum[bi], order: 1,
+      txt: (m.type === 'genstand' ? '🎯 Genstand ' + m.no : '↳ Knæk markeret') + ' – ' + Math.round(cum[bi]) + ' m inde i sporet' });
+  });
+  ev.sort((a,b) => a.at - b.at || a.order - b.order);
+  const end = P[P.length-1];
+  ev.push({ at: 1e9, txt: 'Slut – ' + Math.round(cum[cum.length-1]) + ' m i alt, ' +
+    Math.round(Math.hypot(end.x, end.y)) + ' m i luftlinje fra start mod ' + bear16(end.x, end.y) });
+  return ev;
+}
+function courseHtml(t){
+  if (!t.pts || t.pts.length < 2) return '';
+  try {
+    return '<h2>Sporets forløb</h2><ol class="course">' +
+      courseEvents(t).map(e => '<li>' + esc(e.txt) + '</li>').join('') + '</ol>';
+  } catch(e){ return ''; }
+}
+
+/* ---------- Logbogsformular ---------- */
+const LOG = { editing:null, draft:null, wx:null };
+
+function openLogForm(track){
+  LOG.editing = track || null;
+  const src = track ? (track.log || {}) : {};
+  const d = new Date();
+  const def = 'Spor ' + d.toLocaleDateString('da-DK',{day:'numeric',month:'short'}) + ' ' + d.toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'});
+  LOG.draft = {
+    name: track ? track.name : def,
+    place: src.place || '', ground: (src.ground || []).slice(), wind: src.wind || '',
+    windSpd: src.windSpd == null ? '' : src.windSpd, temp: src.temp == null ? '' : src.temp,
+    sky: src.sky || '', dog: src.dog || '', notes: src.notes || ''
+  };
+  LOG.wx = src.wx || null;
+  go('save');
+  renderLogForm();
+  const first = track ? track.pts[0] : (REC && REC.pts[0]);
+  if (!LOG.wx && first) getWx(first);
+}
+async function getWx(pt){
+  if (!SET.wx){ $('lgWxBox').innerHTML = '<p class="small muted" style="margin:0">Automatisk vejr er slået fra i indstillingerne.</p>'; return; }
+  $('lgWxBox').innerHTML = '<p class="small muted" style="margin:0">Henter vejret for lokationen…</p>';
+  const w = await fetchWeather(pt.lat, pt.lon);
+  LOG.wx = w;
+  $('lgWxBox').innerHTML = wxHtml(w);
+  if (w){
+    const dr = LOG.draft;
+    if (!dr.wind && w.windDeg != null) dr.wind = deg2c8(w.windDeg);
+    if (dr.windSpd === '' && w.wind != null) dr.windSpd = Math.round(w.wind*10)/10;
+    if (dr.temp === '' && w.temp != null) dr.temp = Math.round(w.temp*10)/10;
+    if (!dr.sky) dr.sky = wmoSky(w.code);
+    renderLogForm(true);
+  }
+}
+function pickRow(elId, opts, sel, multi, onPick){
+  $(elId).innerHTML = opts.map(o =>
+    '<button type="button" data-v="' + esc(o) + '" aria-pressed="' +
+    (multi ? sel.indexOf(o) >= 0 : sel === o) + '">' + esc(o) + '</button>').join('');
+  $(elId).onclick = e => {
+    const b = e.target.closest('button[data-v]'); if (!b) return;
+    onPick(b.dataset.v); renderLogForm(true);
+  };
+}
+function renderLogForm(keepWx){
+  const d = LOG.draft;
+  $('lgName').value = d.name; $('lgPlace').value = d.place;
+  $('lgWindSpd').value = d.windSpd; $('lgTemp').value = d.temp;
+  $('lgDog').value = d.dog; $('lgNotes').value = d.notes;
+  pickRow('lgGround', GROUNDS, d.ground, true, v => {
+    const i = d.ground.indexOf(v); i >= 0 ? d.ground.splice(i,1) : d.ground.push(v);
+  });
+  pickRow('lgWind', WIND8, d.wind, false, v => { d.wind = (d.wind === v ? '' : v); });
+  pickRow('lgSky', SKY, d.sky, false, v => { d.sky = (d.sky === v ? '' : v); });
+  if (!keepWx) $('lgWxBox').innerHTML = wxHtml(LOG.wx);
+  const t = LOG.editing || (REC ? { pts:REC.pts, marks:REC.marks } : null);
+  $('lgCourseBox').innerHTML = t ? courseHtml(t) : '';
+  $('lgCourseBox').hidden = !t;
+  $('lgSave').textContent = LOG.editing ? 'Gem ændringer' : 'Gem spor';
+}
+function collectLog(){
+  const d = LOG.draft;
+  d.name = $('lgName').value.trim() || d.name;
+  d.place = $('lgPlace').value.trim();
+  d.windSpd = $('lgWindSpd').value === '' ? null : +$('lgWindSpd').value;
+  d.temp = $('lgTemp').value === '' ? null : +$('lgTemp').value;
+  d.dog = $('lgDog').value.trim();
+  d.notes = $('lgNotes').value.trim();
+  return { place:d.place, ground:d.ground, wind:d.wind, windSpd:d.windSpd,
+           temp:d.temp, sky:d.sky, dog:d.dog, notes:d.notes, wx:LOG.wx };
+}
+$('lgWxGet').onclick = ()=>{
+  const t = LOG.editing, pt = t ? t.pts[0] : (REC && REC.pts[0]);
+  if (pt) getWx(pt); else toast('Ingen position endnu', true);
+};
+$('lgCancel').onclick = ()=>$('back').click();
+$('lgSave').onclick = ()=>{
+  const log = collectLog();
+  if (LOG.editing){
+    LOG.editing.log = log; LOG.editing.name = LOG.draft.name;
+    saveTracks(); CUR = LOG.editing; LOG.editing = null;
+    go('detail'); renderDetail(); renderHome(); toast('Logbogen er gemt');
+    return;
+  }
+  const t = {
+    id: 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2,6),
+    name: LOG.draft.name, created: REC.t0, laidEnd: Date.now(),
+    pts: REC.pts, marks: REC.marks, dist: Math.round(REC.dist), log: log, runs: []
+  };
+  TRACKS.unshift(t); saveTracks();
+  REC = null; clearInterval(recTimer);
+  toast('Sporet er gemt i logbogen');
+  renderHome(); openTrack(t.id);
+};
+
+/* ---------- Logbog på spor-siden ---------- */
+function logHtml(t){
+  const l = t.log || {}, w = l.wx || null;
+  const rows = [];
+  const add = (k,v) => { if (v !== '' && v != null) rows.push('<div class="logrow"><div class="k">' + k + '</div><div class="v">' + esc(v) + '</div></div>'); };
+  add('Lagt', fmtDate(t.created) + (t.laidEnd && t.laidEnd - t.created > 60000 ? ' – ' + new Date(t.laidEnd).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'}) : ''));
+  add('Sted', l.place);
+  add('Længde', t.dist + ' m' + (t.laidEnd ? ' på ' + fmtTime(t.laidEnd - t.created) : ''));
+  add('Genstande', t.marks.filter(m => m.type === 'genstand').length + ' · knæk markeret: ' + t.marks.filter(m => m.type === 'knaek').length);
+  add('Bund', (l.ground && l.ground.length) ? l.ground.join(', ') : '');
+  add('Vind', l.wind ? (l.wind === 'Stille' ? 'Stille' : 'Fra ' + l.wind) + (l.windSpd != null ? ' · ' + l.windSpd + ' m/s' : '') : (l.windSpd != null ? l.windSpd + ' m/s' : ''));
+  add('Vejr', [l.sky, l.temp != null ? l.temp + ' °C' : ''].filter(Boolean).join(' · '));
+  if (w) add('Luftfugtighed', (w.hum != null ? Math.round(w.hum) + ' %' : '') + (w.dew != null ? ' · dugpunkt ' + (+w.dew).toFixed(1) + ' °C' : ''));
+  if (w && w.soilM != null) add('Jordfugt', Math.round(w.soilM*100) + ' %' + (w.soilT != null ? ' · jord ' + (+w.soilT).toFixed(1) + ' °C' : ''));
+  add('Hund / fører', l.dog);
+  add('Bemærkninger', l.notes);
+  return '<h2>Logbog</h2>' + (rows.join('') || '<div class="empty" style="padding:10px 0">Ingen oplysninger endnu.</div>') +
+    '<button class="btn sm ghost" id="dEditLog" style="width:100%;margin-top:12px">Rediger logbog</button>';
+}
+function logText(t){
+  const l = t.log || {}, w = l.wx || null, L = [];
+  L.push('SPORLOGBOG – ' + t.name);
+  L.push('Lagt: ' + fmtDate(t.created));
+  if (l.place) L.push('Sted: ' + l.place);
+  L.push('Længde: ' + t.dist + ' m, varighed ' + fmtTime((t.laidEnd||t.created) - t.created));
+  L.push('Genstande: ' + t.marks.filter(m=>m.type==='genstand').length + ', knæk: ' + t.marks.filter(m=>m.type==='knaek').length);
+  if (l.ground && l.ground.length) L.push('Bund: ' + l.ground.join(', '));
+  if (l.wind || l.windSpd != null) L.push('Vind: ' + (l.wind ? (l.wind==='Stille'?'stille':'fra '+l.wind) : '') + (l.windSpd!=null?' '+l.windSpd+' m/s':''));
+  if (l.sky || l.temp != null) L.push('Vejr: ' + [l.sky, l.temp!=null?l.temp+' °C':''].filter(Boolean).join(', '));
+  if (w){
+    L.push('Vejrdata (open-meteo, ' + fmtDate(w.t) + '):');
+    L.push('  ' + (WMO[w.code]||'') + ', ' + (w.temp!=null?w.temp+' °C':'') + ', fugt ' + (w.hum!=null?Math.round(w.hum)+' %':'') +
+           ', dugpunkt ' + (w.dew!=null?w.dew+' °C':'') + ', nedbør ' + (w.prec!=null?w.prec+' mm':''));
+    L.push('  vind ' + (w.wind!=null?w.wind+' m/s':'') + (w.windDeg!=null?' fra '+deg2c8(w.windDeg)+' ('+Math.round(w.windDeg)+'°)':'') +
+           (w.gust!=null?', stød '+w.gust+' m/s':''));
+    if (w.soilM != null) L.push('  jordfugt 0–1 cm ' + Math.round(w.soilM*100) + ' %' + (w.soilT!=null?', jordtemp '+w.soilT+' °C':''));
+  }
+  if (l.dog) L.push('Hund / fører: ' + l.dog);
+  if (l.notes) L.push('Bemærkninger: ' + l.notes);
+  L.push('');
+  L.push('SPORETS FORLØB');
+  try { courseEvents(t).forEach((e,i)=>L.push(' ' + (i+1) + '. ' + e.txt)); } catch(e){}
+  if (t.runs && t.runs.length){
+    L.push('');
+    L.push('GENNEMGANGE');
+    t.runs.forEach(r => L.push(' ' + fmtDate(r.t) + ': ' + r.pct + '% på sporet, max ' + r.max + ' m, snit ' + r.avg +
+      ' m, ' + r.found + '/' + r.total + ' genstande, ' + fmtTime(r.dur) + (r.age!=null?', sporet var '+ageTxt(r.age):'')));
+  }
+  return L.join('\n');
+}
+
+/* ========================= INSTALLATION (Android) ========================= */
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e; $('install').hidden = false;
+});
+$('install').onclick = async ()=>{
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const r = await deferredPrompt.userChoice.catch(()=>null);
+  deferredPrompt = null; $('install').hidden = true;
+  if (r && r.outcome === 'accepted') toast('Appen er lagt på hjemmeskærmen');
+};
+window.addEventListener('appinstalled', ()=>{ $('install').hidden = true; deferredPrompt = null; });
+
+/* ========================= START ========================= */
+load();
+applyTheme();
+initSettings();
+renderHome();
+go('home');
+window.addEventListener('beforeunload', e => {
+  if ((MODE === 'rec' && REC && REC.pts.length > 1) || MODE === 'follow'){ e.preventDefault(); e.returnValue = ''; }
+});
+if ('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>

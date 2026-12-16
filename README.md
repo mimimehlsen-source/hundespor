@@ -1,0 +1,29 @@
+# Hundespor
+
+Web-app til sporarbejde med hund. Læg et spor med telefonens GPS, markér genstande
+og knæk undervejs, og gå sporet igen bagefter: appen viser afvigelsen i meter og
+vibrerer, når du kommer mere end 5 meter væk.
+
+## Funktioner
+
+- **Læg spor** – GPS-optagelse med markering af genstande og knæk
+- **Gå spor** – live afvigelse i meter, venstre/højre-korrektion, vibration ved afvigelse,
+  kvittering når en genstand findes
+- **Logbog pr. spor** – sted, bund, vindretning og -styrke, vejr, temperatur, hund/fører og noter.
+  Vejret hentes automatisk fra [open-meteo.com](https://open-meteo.com), inkl. luftfugtighed,
+  dugpunkt, nedbør og jordfugtighed
+- **Sporets forløb** – genereres automatisk ud fra sporets geometri
+- **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
+  fundne genstande, gemt for hver gennemgang
+- Virker offline, kan installeres på hjemmeskærmen, eksport til GPX og tekst
+
+## Privatliv
+
+Alle spor, logbøger og positioner gemmes udelukkende i browserens lokale lager på din egen
+telefon. De sendes ikke til nogen server. Når vejret hentes, afrundes positionen til ca. 1 km,
+før den sendes til open-meteo.com. Automatisk vejrhentning kan slås fra i indstillingerne.
+
+## Krav
+
+Åbnes over https. Giv browseren adgang til din lokation, og hold skærmen tændt under brug –
+GPS'en stopper, hvis telefonen låses.

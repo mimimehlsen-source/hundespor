@@ -1579,17 +1579,19 @@ function finish(base, changed, reasons, h){
 /* ---- vejrvurdering ---- */
 function wxAdvice(w){
   if (!w) return null;
-  let score = 0; const pts = [];
-  if (w.hum != null){ if (w.hum >= 80){ score += 2; pts.push('høj luftfugtighed (' + Math.round(w.hum) + ' %) holder godt på duften'); }
-    else if (w.hum < 55){ score -= 2; pts.push('lav luftfugtighed (' + Math.round(w.hum) + ' %) tørrer sporet hurtigt ud'); } }
-  if (w.temp != null){ if (w.temp > 20){ score -= 2; pts.push(Math.round(w.temp) + ' °C er varmt og slider på duftsporet'); }
-    else if (w.temp >= 0 && w.temp <= 15){ score += 1; pts.push(Math.round(w.temp) + ' °C er gode sportemperaturer'); } }
-  if (w.wind != null){ if (w.wind > 7){ score -= 2; pts.push('kraftig vind (' + Math.round(w.wind) + ' m/s) blæser duften væk'); }
-    else if (w.wind < 3){ score += 1; pts.push('næsten vindstille'); } }
-  if (w.soilM != null && w.soilM > 0.3){ score += 1; pts.push('fugtig jordbund'); }
-  if (w.prec != null && w.prec > 1){ score -= 1; pts.push('det regner lige nu'); }
+  let score = 0; const plus = [], minus = [];
+  const good = (n,t) => { score += n; plus.push(t); };
+  const bad  = (n,t) => { score -= n; minus.push(t); };
+  if (w.hum != null){ if (w.hum >= 80) good(2,'høj luftfugtighed (' + Math.round(w.hum) + ' %) holder godt på duften');
+    else if (w.hum < 55) bad(2,'lav luftfugtighed (' + Math.round(w.hum) + ' %) tørrer sporet hurtigt ud'); }
+  if (w.temp != null){ if (w.temp > 20) bad(2,Math.round(w.temp) + ' °C er varmt og slider på duftsporet');
+    else if (w.temp >= 0 && w.temp <= 15) good(1,Math.round(w.temp) + ' °C er gode sportemperaturer'); }
+  if (w.wind != null){ if (w.wind > 7) bad(2,'kraftig vind (' + Math.round(w.wind) + ' m/s) blæser duften væk');
+    else if (w.wind < 3) good(1,'næsten vindstille'); }
+  if (w.soilM != null && w.soilM > 0.3) good(1,'fugtig jordbund');
+  if (w.prec != null && w.prec > 1) bad(1,'det regner lige nu');
   const lvl = score >= 2 ? 'gode' : score <= -2 ? 'svære' : 'almindelige';
-  return { lvl, score, pts, wind: w.windDeg != null ? deg2c8(w.windDeg) : null };
+  return { lvl, score, plus, minus, wind: w.windDeg != null ? deg2c8(w.windDeg) : null };
 }
 
 /* ---- skærm ---- */
@@ -1651,7 +1653,9 @@ function renderTrainer(w){
 function wxBlock(w, s){
   const a = wxAdvice(w);
   if (!a) return '<p class="small muted" style="margin:12px 0 0">Vejret kunne ikke hentes. Vurdér selv forholdene — tørt, varmt og blæsende gør sporet markant sværere.</p>';
-  let txt = 'Forholdene lige nu er <b>' + a.lvl + '</b>: ' + a.pts.join(', ') + '.';
+  let txt = 'Forholdene lige nu er <b>' + a.lvl + '</b>.';
+  if (a.plus.length) txt += ' I jeres favør: ' + a.plus.join(', ') + '.';
+  if (a.minus.length) txt += ' Trækker ned: ' + a.minus.join(', ') + '.';
   if (a.lvl === 'svære') txt += ' Overvej at skære hviletiden ned til ca. ' + Math.max(5, Math.round(s.age*0.6/5)*5) + ' min i dag.';
   if (a.lvl === 'gode') txt += ' Du kan roligt gå efter den fulde hviletid — og gerne lidt mere, hvis det går let.';
   if (a.wind) txt += ' Vinden kommer fra ' + a.wind + '; læg gerne sporet på tværs af vinden, så hunden ikke bare kan vejre sig frem.';

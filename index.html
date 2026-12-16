@@ -870,12 +870,16 @@ function renderDetail(){
   $('dRuns').innerHTML = '<h2>Gennemgange</h2>' + (runs.length
     ? runs.map((r,i) => `<div class="item" data-run="${i}" style="padding:10px 0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0">
         <div class="meta"><div class="nm" style="font-size:15px">Score ${runScore(t,r).score} · ${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>
-        <div class="sb">${fmtDate(r.t)} · max ${r.max} m · snit ${r.avg} m · ${fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div></div>
+        <div class="sb">${r.feel?'<b style="color:var(--txt)">'+esc(feelTxt(r.feel))+'</b> · ':''}${fmtDate(r.t)} · max ${r.max} m · snit ${r.avg} m · ${fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div>
+        ${r.note?`<div class="tiny muted" style="margin-top:3px">„${esc(r.note)}”</div>`:''}</div>
+        <button class="btn sm ghost" data-rate="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">${r.feel?'Ret':'Vurder'}</button>
         <div class="arrow">${showRun===i?'◉':'○'}</div></div>`).join('')
         + '<p class="tiny muted" style="margin:10px 0 0">Tryk på en gennemgang for at se ruten på kortet.</p>'
     : '<div class="empty" style="padding:14px 0">Sporet er ikke gået endnu.</div>');
 }
 $('dRuns').addEventListener('click', e => {
+  const rb = e.target.closest('[data-rate]');
+  if (rb){ e.stopPropagation(); return rateRun(CUR, CUR.runs[+rb.dataset.rate], ()=>renderDetail()); }
   const r = e.target.closest('[data-run]'); if (!r) return;
   const i = +r.dataset.run; showRun = (showRun === i ? -1 : i); renderDetail();
 });
@@ -1082,8 +1086,20 @@ function finishFollow(){
         <div class="stat"><b>${run.found}/${run.total}</b><span>genstande</span></div>
       </div>
       <p class="small muted" style="margin:0 0 14px">Gennemsnitlig afvigelse ${run.avg} m over ${fmtTime(dur)}. Sporet var ${ageTxt(run.age)}.${run.wx?' Vejr: '+((WMO[run.wx.code]||'')+', '+(run.wx.temp!=null?run.wx.temp+' °C':'')+(run.wx.wind!=null?', vind '+run.wx.wind+' m/s':'')):''}</p>
-      <button class="btn primary" id="_ok">OK</button>`);
-    $('_ok').onclick = closeSheet;
+      <hr class="sep" style="margin:14px 0 12px">
+      <div style="font-size:15px;font-weight:650;margin-bottom:3px">Hvordan gik det for hunden?</div>
+      <p class="small muted" style="margin:0 0 10px">Din vurdering tæller med, når træneren planlægger næste spor.</p>
+      <div class="pick" id="_feel"></div>
+      <label class="fld" style="margin:12px 0 0"><span>Bemærkning (valgfri)</span>
+      <textarea id="_fnote" placeholder="Fx overskød begge knæk, eller mistede sporet ved vejen"></textarea></label>
+      <button class="btn primary" id="_ok" style="margin-top:4px">Gem og luk</button>`);
+    const drawFeel = ()=>pickRowGen('_feel', FEEL, feelTxt(run.feel), v => { run.feel = FEEL.indexOf(v)+1; drawFeel(); });
+    drawFeel();
+    $('_ok').onclick = ()=>{
+      run.note = $('_fnote').value.trim();
+      saveTracks(); closeSheet(); renderDetail(); renderHomeAll();
+      if (run.feel) toast('Vurdering gemt');
+    };
   } else {
     FOL = null; CUR = t; go('detail'); renderDetail();
   }
@@ -1502,6 +1518,8 @@ function logText(t){
         ', klaret ' + sc.solved + ' %) – ' + r.pct + '% på sporet, max ' + r.max + ' m, snit ' + r.avg +
         ' m, ' + r.found + '/' + r.total + ' genstande, ' + fmtTime(r.dur) + (r.age!=null?', sporet var '+ageTxt(r.age):''));
       if (sc.diff.parts.length) L.push('   sværhedspoint: ' + sc.diff.parts.map(x=>x.k+' +'+x.v).join(', '));
+      if (r.feel) L.push('   min vurdering: ' + feelTxt(r.feel) + (r.note ? ' – ' + r.note : ''));
+      else if (r.note) L.push('   bemærkning: ' + r.note);
     });
   }
   return L.join('\n');
@@ -1648,13 +1666,39 @@ const GDIFF = { 'Kort græs':1,'Langt græs':2,'Eng':2,'Stubmark':3,'Vintersæd'
 const GLADDER = ['Kort græs','Langt græs','Stubmark','Pløjemark','Skovbund','Nåleskov','Grus / sti'];
 const CYCLE = ['alder','længde','alder','knæk','alder','længde','alder','genstande','alder','bund'];
 
+function genst(n){ return n + (n === 1 ? ' genstand' : ' genstande'); }
 function gDiff(g){ return (g || []).reduce((m,x) => Math.max(m, GDIFF[x] || 2), 0) || 2; }
+
+const FEEL = ['Let for hunden','Tilpas','Svær, men klarede den','For svær'];
+function feelTxt(f){ return f ? FEEL[f-1] : null; }
+
+function rateRun(t, run, after){
+  sheet('<h3>Hvordan gik det for hunden?</h3>' +
+    '<p class="small muted" style="margin:-6px 0 12px">Din vurdering tæller med, når træneren planlægger næste spor.</p>' +
+    '<div class="pick" id="_feel"></div>' +
+    '<label class="fld" style="margin:14px 0 0"><span>Bemærkning (valgfri)</span>' +
+    '<textarea id="_fnote" placeholder="Fx overskød begge knæk, eller mistede sporet ved vejen">' + esc(run.note || '') + '</textarea></label>' +
+    '<button class="btn primary" id="_fok" style="margin-top:12px">Gem</button>');
+  const draw = ()=>pickRowGen('_feel', FEEL, feelTxt(run.feel), v => { run.feel = FEEL.indexOf(v)+1; draw(); });
+  draw();
+  $('_fok').onclick = ()=>{
+    run.note = $('_fnote').value.trim();
+    saveTracks(); closeSheet();
+    toast(run.feel ? 'Vurdering gemt' : 'Gemt');
+    if (after) after();
+  };
+}
 
 function verdict(r){
   const alle = r.total === 0 || r.found === r.total;
-  if (r.pct >= 80 && alle && r.max <= 25) return { v:'ok', txt:'Bestået', c:'var(--ok)' };
-  if (r.pct >= 60 && r.max <= 40)         return { v:'delvis', txt:'Delvist', c:'var(--warn)' };
-  return { v:'fejl', txt:'Ikke bestået', c:'var(--bad)' };
+  let v;
+  if (r.pct >= 80 && alle && r.max <= 25) v = 'ok';
+  else if (r.pct >= 60 && r.max <= 40)    v = 'delvis';
+  else                                     v = 'fejl';
+  /* "For svær" trækker bedømmelsen et trin ned, uanset hvad tallene siger */
+  if (r.feel === 4) v = v === 'ok' ? 'delvis' : 'fejl';
+  const M = { ok:{txt:'Bestået',c:'var(--ok)'}, delvis:{txt:'Delvist',c:'var(--warn)'}, fejl:{txt:'Ikke bestået',c:'var(--bad)'} };
+  return { v, txt:M[v].txt, c:M[v].c };
 }
 /* antal retningsskift i sporet, uafhængigt af om de blev markeret */
 function cornerCount(t){
@@ -1668,13 +1712,14 @@ function history(){
   TRACKS.forEach(t => (t.runs || []).forEach(r => h.push({
     r, t, time: r.t, len: t.dist, age: r.age == null ? 0 : Math.round(r.age/60000),
     corners: cornerCount(t), objs: r.total, ground: (t.log && t.log.ground) || [],
-    v: verdict(r)
+    feel: r.feel || null, note: r.note || '', v: verdict(r)
   })));
   return h.sort((a,b) => a.time - b.time);
 }
 function roundTo(v, s){ return Math.max(s, Math.round(v/s)*s); }
 const TEMPO = { forsigtig:0.6, normal:1, hurtig:1.5 };
-function tf(){ return TEMPO[SET.tempo] || 1; }
+let FEELF = 1;   /* din vurdering af sidste spor skalerer springets størrelse */
+function tf(){ return (TEMPO[SET.tempo] || 1) * FEELF; }
 function bumpAge(a){
   const inc = a < 15 ? 10 : a < 45 ? 15 : a < 90 ? 30 : 45;
   return Math.min(360, a + Math.max(5, Math.round(inc*tf()/5)*5));
@@ -1713,10 +1758,14 @@ function suggest(skip){
     else { reasons.push('To gennemgange i træk gik skævt, men sporet er allerede på det letteste niveau. Gentag det, og overvej om bund, vind eller vejr var problemet frem for sporet selv.'); }
   } else if (fails === 1){
     changed = 'gentag';
+    if (last.feel === 4) reasons.push('Du vurderede sidste spor som for svært for hunden. Uanset hvad tallene siger, er det grund nok til at blive på samme niveau en gang mere.');
     reasons.push('Sidste gennemgang gav ' + last.r.pct + ' % på sporet' +
       (last.r.found < last.r.total ? ' og ' + (last.r.total-last.r.found) + ' genstand(e) blev ikke fundet' : '') +
       '. Gentag samme niveau, så hunden får en succesoplevelse, inden du skruer op igen.');
   } else {
+    FEELF = 1;
+    if (last.feel === 1){ FEELF = 1.6; reasons.push('Du vurderede sidste spor som let for hunden, så jeg tager et større spring end normalt.'); }
+    else if (last.feel === 3){ FEELF = 0.5; reasons.push('Du vurderede sidste spor som svært, selvom det blev klaret. Derfor skruer jeg kun lidt op denne gang.'); }
     const idx = (streak - 1 + (skip || 0)) % CYCLE.length;
     changed = CYCLE[idx];
     const capped = [];
@@ -1744,6 +1793,9 @@ function suggest(skip){
       ? 'Sidste gennemgang var bestået med ' + last.r.pct + ' % på sporet. Så skruer vi op ét sted.'
       : streak + ' gennemgange i træk er bestået. Så skruer vi op ét sted.');
   }
+  FEELF = 1;
+  if (last && last.feel) reasons.push('Din vurdering af sidste spor: ' + feelTxt(last.feel).toLowerCase() + '.' +
+    (last.note ? ' Du skrev: „' + last.note + '”.' : ''));
   reasons.push('Alt andet holdes uændret med vilje: ændrer du flere ting på én gang, kan du ikke se, hvad der gjorde sporet svært.');
   return finish(base, changed, reasons, h);
 }
@@ -1824,7 +1876,7 @@ function renderTrainCard(){
   el.hidden = false;
   el.innerHTML = '<h2>Næste træning</h2>' +
     '<div style="font-size:16px;font-weight:650;margin-bottom:4px">' +
-      D(s.len) + ' · ' + s.corners + ' knæk · ' + s.objs + ' genstande</div>' +
+      D(s.len) + ' · ' + s.corners + ' knæk · ' + genst(s.objs) + '</div>' +
     '<div class="small muted">Lad sporet ligge ' + s.age + ' min · ' + esc(s.ground) + '</div>' +
     '<button class="btn sm ghost" id="openTrain" style="width:100%;margin-top:11px">Se hele forslaget</button>';
   $('openTrain').onclick = ()=>{ SKIP = 0; openTrainer(); };
@@ -1911,7 +1963,9 @@ function renderTrainer(w){
   $('tvHist').innerHTML = '<h2>De seneste gennemgange</h2>' + (recent.length
     ? recent.map(x => '<div class="logrow"><div class="k">' + fmtDate(x.time) + '</div><div class="v">' +
         '<span style="color:' + x.v.c + '">' + x.v.txt + '</span> · ' + x.r.pct + ' % · ' + D(x.len) + ' · ' +
-        x.age + ' min · ' + x.r.found + '/' + x.r.total + ' genstande</div></div>').join('')
+        x.age + ' min · ' + x.r.found + '/' + x.r.total + ' genstande' +
+        (x.feel ? '<br><span class="muted">Din vurdering: ' + esc(feelTxt(x.feel)) + (x.note ? ' – „' + esc(x.note) + '”' : '') + '</span>' : '') +
+        '</div></div>').join('')
     : '<p class="small muted" style="margin:0">Ingen endnu.</p>');
 }
 function wxBlock(w, s){
@@ -1942,7 +1996,7 @@ function renderPlan(){
   const d = REC ? REC.dist : 0;
   const next = PLAN.steps.find(x => x.at > d - 1);
   const done = PLAN.steps.filter(x => x.at <= d - 1).length;
-  el.innerHTML = '<h2>Plan · ' + PLAN.len + ' m · ' + PLAN.corners + ' knæk · ' + PLAN.objs + ' genstande</h2>' +
+  el.innerHTML = '<h2>Plan · ' + D(PLAN.len) + ' · ' + PLAN.corners + ' knæk · ' + genst(PLAN.objs) + '</h2>' +
     (next
       ? '<div style="font-size:16px;font-weight:650">' + esc(next.txt) + '</div>' +
         '<div class="small muted" style="margin-top:3px">' + (next.at - d < 1 ? 'nu' : 'om ' + Math.round(next.at - d) + ' m') + ' · trin ' + (done+1) + ' af ' + PLAN.steps.length + '</div>'

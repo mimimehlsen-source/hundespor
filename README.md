@@ -20,6 +20,8 @@ vibrerer, når du kommer mere end 5 meter væk.
   Sammen med hvor stor en del af sporet der blev klaret, giver det en score pr. gennemgang
   og en samlet score
 - **Mål i skridt** – sporlængder og planer kan vises i skridt (standard 75 cm, kan ændres)
+- **Egen vurdering** – efter hver gennemgang vurderer man, hvor svært sporet var for hunden,
+  med en valgfri bemærkning. Vurderingen indgår i trænerens planlægning af næste spor
 - **Træner** – foreslår næste spor ud fra historikken: længde, hviletid, antal knæk og genstande
   samt bund, med en trin-for-trin plan for, hvordan sporet lægges. Kun én variabel ændres ad gangen,
   og kun efter en vellykket gennemgang. Dagens vejr indgår i vurderingen

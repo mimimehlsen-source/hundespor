@@ -15,6 +15,11 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Sporets forløb** – genereres automatisk ud fra sporets geometri
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang
+- **Sværhedsgrad og score** – hvert spor får point efter længde, knæk, sporalder, bund,
+  vindretning (modvind vægtes tungest) og vindstyrke, luftfugtighed, temperatur og jordfugt.
+  Sammen med hvor stor en del af sporet der blev klaret, giver det en score pr. gennemgang
+  og en samlet score
+- **Mål i skridt** – sporlængder og planer kan vises i skridt (standard 75 cm, kan ændres)
 - **Træner** – foreslår næste spor ud fra historikken: længde, hviletid, antal knæk og genstande
   samt bund, med en trin-for-trin plan for, hvordan sporet lægges. Kun én variabel ændres ad gangen,
   og kun efter en vellykket gennemgang. Dagens vejr indgår i vurderingen

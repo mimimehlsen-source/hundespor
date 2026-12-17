@@ -19,7 +19,8 @@ vibrerer, når du kommer mere end 5 meter væk.
   vindretning (modvind vægtes tungest) og vindstyrke, luftfugtighed, temperatur og jordfugt.
   Sammen med hvor stor en del af sporet der blev klaret, giver det en score pr. gennemgang
   og en samlet score
-- **Mål i skridt** – sporlængder og planer kan vises i skridt (standard 75 cm, kan ændres)
+- **Mål i skridt** – alle afstande vises som standard i skridt à 75 cm, som i konkurrence.
+  Skridtlængden kan ændres, og man kan skifte til meter i indstillingerne
 - **Egen vurdering** – efter hver gennemgang vurderer man, hvor svært sporet var for hunden,
   med en valgfri bemærkning. Vurderingen indgår i trænerens planlægning af næste spor
 - **Træner** – foreslår næste spor ud fra historikken: længde, hviletid, antal knæk og genstande

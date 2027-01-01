@@ -8,7 +8,7 @@ vibrerer, når du kommer mere end 5 meter væk.
 
 - **Læg spor** – GPS-optagelse med markering af genstande og knæk
 - **Gå spor** – live afvigelse i meter, venstre/højre-korrektion, vibration ved afvigelse,
-  kvittering når en genstand findes
+  knap til at markere fundne genstande
 - **Logbog pr. spor** – sted, bund, vindretning og -styrke, vejr, temperatur, hund/fører og noter.
   Vejret hentes automatisk fra [open-meteo.com](https://open-meteo.com), inkl. luftfugtighed,
   dugpunkt, nedbør og jordfugtighed
@@ -17,6 +17,8 @@ vibrerer, når du kommer mere end 5 meter væk.
   kasseres fra forsiden
 - **Manuel registrering** – en gennemgang, der ikke blev optaget, kan indtastes bagefter og
   tæller med i score og træner
+- **Fund og tempo** – fundne genstande markeres med en knap (eller automatisk, hvis slået til),
+  og tempoet vises samlet og pr. ben
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang
 - **Sværhedsgrad og score** – hvert spor får point efter længde, knæk, sporalder, bund,

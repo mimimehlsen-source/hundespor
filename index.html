@@ -262,6 +262,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
         <div class="lbl" id="devLbl">Gør klar…</div>
         <div class="sub" id="devSub"></div>
       </div>
+      <button class="btn primary" id="fFound" hidden>🎯&nbsp; Genstand fundet</button>
       <div class="chips" id="fChips"></div>
       <div class="mapwrap"><canvas id="map2"></canvas>
         <div class="mapbtns">
@@ -317,6 +318,10 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
           <span id="vRadLbl"></span>
           <input type="range" id="vRad" min="3" max="25" step="1">
         </label>
+      </div>
+      <div class="card">
+        <h2>Genstande</h2>
+        <div class="sw"><div><div class="t">Markér fund automatisk</div><div class="d">Slået fra trykker du selv på Genstand fundet. Slået til markeres en genstand, når GPS'en er tæt nok på.</div></div><div class="toggle" id="tAuto" role="switch"></div></div>
       </div>
       <div class="card">
         <h2>Signal</h2>
@@ -428,7 +433,7 @@ function trackLength(pts){
 /* ========================= DATA ========================= */
 const LS_T = 'hundespor.tracks.v1', LS_S = 'hundespor.settings.v1';
 const DEF = { thresh:5, radius:8, vib:true, snd:true, flash:true, accGate:true, wake:true, light:false, wx:true,
-  unit:'skridt', stepLen:0.75, tempo:'normal' };
+  unit:'skridt', autoFind:false, stepLen:0.75, tempo:'normal' };
 let SET = Object.assign({}, DEF);
 let TRACKS = [];
 
@@ -691,7 +696,7 @@ $('back').onclick = ()=>{
     if (REC && REC.pts.length > 1) return askSave();
     dropRec(); return go('home');
   }
-  if (MODE === 'follow'){ return confirmSheet('Afslut gennemgangen?', 'Afslut', finishFollow); }
+  if (MODE === 'follow'){ return askFinish(); }
   if (MODE === 'train') return go('home');
   if (MODE === 'save'){
     if (LOG.editing){ go('detail'); renderDetail(); return; }
@@ -889,7 +894,7 @@ function renderDetail(){
     ? runs.map((r,i) => `<div class="item" data-run="${i}" style="padding:10px 0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0">
         <div class="meta"><div class="nm" style="font-size:15px">Score ${runScore(t,r).score} · ${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>
         <div class="sb">${r.feel?'<b style="color:var(--txt)">'+esc(feelTxt(r.feel))+'</b> · ':''}${fmtDate(r.t)} ${r.manual?' · registreret manuelt':' · max '+D(r.max)+' · snit '+D(r.avg)+' · '+fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div>
-        ${r.note?`<div class="tiny muted" style="margin-top:3px">„${esc(r.note)}”</div>`:''}</div>
+        ${r.note?`<div class="tiny muted" style="margin-top:3px">„${esc(r.note)}”</div>`:''}${speedHtml(r.speed)}</div>
         <button class="btn sm ghost" data-rate="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">${r.feel?'Ret':'Vurder'}</button>
         <div class="arrow">${showRun===i?'◉':'○'}</div></div>`).join('')
         + '<p class="tiny muted" style="margin:10px 0 0">Tryk på en gennemgang for at se ruten på kortet.</p>'
@@ -978,6 +983,7 @@ function openFollow(){
   go('follow');
   $('fChips').innerHTML = '';
   renderFollowUI(null);
+  renderChips();
   clearInterval(folTimer);
   folTimer = setInterval(()=>{
     if (!FOL || FOL.phase !== 'run') return;
@@ -1024,11 +1030,10 @@ function followFix(){
   }
 
   /* Fase 2: på sporet */
-  const last = FOL.walk[FOL.walk.length-1];
-  if (!last || distM(last, fix) >= 1.5) FOL.walk.push({ lat:fix.lat, lon:fix.lon, t:fix.t });
-
   const n = nearestOnTrack(me.x, me.y);
   if (!n) return;
+  const last = FOL.walk[FOL.walk.length-1];
+  if (!last || distM(last, fix) >= 1.5) FOL.walk.push({ lat:fix.lat, lon:fix.lon, t:fix.t, i:n.i });
   const dev = n.d;
   const bad = SET.accGate && fix.acc > 20;
 
@@ -1056,7 +1061,7 @@ function followFix(){
 
   /* genstande fundet */
   FOL.marks.forEach(m => {
-    if (m.found || m.type !== 'genstand') return;
+    if (!SET.autoFind || m.found || m.type !== 'genstand') return;
     if (distM(fix, m) <= SET.radius){
       m.found = true; FOL.found++;
       buzz([70,70,70,70,260]); beep(1318,.1,.3); setTimeout(()=>beep(1760,.14,.3), 130);
@@ -1143,10 +1148,32 @@ function renderFollowUI(s){
   SB.textContent = s.prog + ' % af sporet · sporet er ' + ageTxt(Date.now() - FOL.laid);
   $('fPct').textContent = FOL.nDev ? Math.round(FOL.onDev/FOL.nDev*100) + '%' : '–';
   $('fMax').textContent = D(FOL.maxDev);
-  $('fChips').innerHTML = FOL.marks.filter(m => m.type === 'genstand')
-    .map(m => `<span class="chip${m.found?' found':''}">${m.found?'✔':'○'} Genstand ${m.no}</span>`).join('')
-    || '<span class="chip">Ingen genstande på dette spor</span>';
+  renderChips();
 }
+
+function renderChips(){
+  const objs = FOL.marks.filter(m => m.type === 'genstand');
+  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no}</button>`).join('')
+    || '<span class="chip">Ingen genstande på dette spor</span>';
+  $('fFound').hidden = !(FOL.phase === 'run' && objs.some(m => !m.found));
+}
+function setFound(m, yes){
+  m.found = yes; FOL.found = FOL.marks.filter(x => x.found).length;
+  if (yes){ buzz([70,70,70,70,260]); beep(1318,.1,.3); toast('✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')'); }
+  renderChips(); saveDraft();
+}
+$('fFound').onclick = ()=>{
+  if (!FOL) return;
+  const open = FOL.marks.filter(m => m.type === 'genstand' && !m.found);
+  if (!open.length) return;
+  if (fix) open.sort((a,b) => distM(fix,a) - distM(fix,b));
+  setFound(open[0], true);
+};
+$('fChips').onclick = e => {
+  const b = e.target.closest('[data-no]'); if (!b || !FOL || FOL.phase !== 'run') return;
+  const m = FOL.marks.find(x => x.type === 'genstand' && x.no === +b.dataset.no);
+  setFound(m, !m.found);
+};
 
 function drawFollow(me, near){
   const T = FOL.T;
@@ -1157,7 +1184,58 @@ function drawFollow(me, near){
             bounds: bounds([T, marks, [me]]) });
 }
 
-$('fStop').onclick = ()=>confirmSheet('Afslut gennemgangen?','Afslut', finishFollow);
+function askFinish(){
+  const left = FOL ? FOL.total_objs - FOL.found : 0;
+  confirmSheet('Afslut gennemgangen?' + (FOL && FOL.phase === 'run' && left > 0 ? '<div class="small muted" style="margin-top:6px;font-weight:400">Du har markeret ' + FOL.found + ' af ' + FOL.total_objs + ' genstande som fundet.</div>' : ''), 'Afslut', finishFollow);
+}
+$('fStop').onclick = askFinish;
+
+/* ---------- Tempo ---------- */
+/* Benene adskilles ved knæk på mindst 35 grader */
+function trackLegs(T){
+  const keep = dpKeep(T, 7), idx = [];
+  keep.forEach((k,i)=>{ if (k) idx.push(i); });
+  const legs = [];
+  for (let k=0;k<idx.length-1;k++){
+    const a = idx[k], b = idx[k+1];
+    const deg = bearDeg(T[b].x-T[a].x, T[b].y-T[a].y), len = Math.hypot(T[b].x-T[a].x, T[b].y-T[a].y);
+    const prev = legs[legs.length-1];
+    if (prev && (len < 8 || Math.abs(((deg-prev.deg+540)%360)-180) < 35)) prev.b = b;
+    else legs.push({ a, b, deg });
+  }
+  return legs;
+}
+/* Gennemsnit i bevægelse: ophold (under ca. 0,25 m/s, fx ved en genstand) tæller ikke med.
+   Positionerne udglattes først, så GPS-støj ikke får farten til at se højere ud. */
+function speedStats(walk, T, o){
+  if (walk.length < 4) return null;
+  const P = walk.map(p => proj(p,o));
+  const S = P.map((_,i)=>{ const w = P.slice(Math.max(0,i-2), i+3);
+    return { x:w.reduce((a,q)=>a+q.x,0)/w.length, y:w.reduce((a,q)=>a+q.y,0)/w.length }; });
+  const legs = trackLegs(T).map(l => ({ a:l.a, b:l.b, d:0, s:0 }));
+  let D0 = 0, S0 = 0;
+  for (let i=1;i<walk.length;i++){
+    const dt = (walk[i].t - walk[i-1].t)/1000;
+    const raw = Math.hypot(P[i].x-P[i-1].x, P[i].y-P[i-1].y);
+    if (!(dt > 0) || raw/dt < 0.25) continue;
+    const d = Math.hypot(S[i].x-S[i-1].x, S[i].y-S[i-1].y);
+    D0 += d; S0 += dt;
+    const l = legs.find(x => walk[i].i >= x.a && walk[i].i < x.b);
+    if (l){ l.d += d; l.s += dt; }
+  }
+  if (S0 < 3) return null;
+  return { all: +(D0/S0).toFixed(2), legs: legs.map(l => l.s >= 3 ? +(l.d/l.s).toFixed(2) : null) };
+}
+function spd(v){
+  const perMin = SET.unit === 'skridt' ? Math.round(v*60/(SET.stepLen || 0.75)) + ' skridt/min' : Math.round(v*60) + ' m/min';
+  return perMin + ' (' + (v*3.6).toFixed(1).replace('.', ',') + ' km/t)';
+}
+function speedHtml(sp){
+  if (!sp) return '';
+  const row = (k,v) => '<div class="logrow"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  return row('Tempo i alt', spd(sp.all)) +
+    (sp.legs.length > 1 ? sp.legs.map((v,i) => row('Ben ' + (i+1), v == null ? 'for kort til at måle' : spd(v))).join('') : '');
+}
 
 function storeRun(f, end){
   const t = f.track, dur = end - f.t0;
@@ -1167,6 +1245,7 @@ function storeRun(f, end){
     max: Math.round(f.maxDev),
     avg: Math.round(f.sumDev/f.nDev*10)/10,
     found: f.found, total: f.total_objs, wx: f.wx || null,
+    speed: speedStats(f.walk, f.T, f.o),
     path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
   };
   t.runs = t.runs || [];
@@ -1203,6 +1282,7 @@ function finishFollow(endedAt){
         <div class="stat"><b>${run.found}/${run.total}</b><span>genstande</span></div>
       </div>
       <p class="small muted" style="margin:0 0 14px">Gennemsnitlig afvigelse ${D(run.avg)} over ${fmtTime(dur)}. Sporet var ${ageTxt(run.age)}.${run.wx?' Vejr: '+((WMO[run.wx.code]||'')+', '+(run.wx.temp!=null?run.wx.temp+' °C':'')+(run.wx.wind!=null?', vind '+run.wx.wind+' m/s':'')):''}</p>
+      ${run.speed?'<div style="margin-bottom:6px">'+speedHtml(run.speed)+'</div>':''}
       <hr class="sep" style="margin:14px 0 12px">
       <div style="font-size:15px;font-weight:650;margin-bottom:3px">Hvordan gik det for hunden?</div>
       <p class="small muted" style="margin:0 0 10px">Din vurdering tæller med, når træneren planlægger næste spor.</p>
@@ -1333,6 +1413,7 @@ function initSettings(){
   tu.onclick = ()=>{ SET.unit = SET.unit === 'skridt' ? 'm' : 'skridt'; SET.unitSet = true; saveSet(); paintU(); refreshUnits(); };
   paintU();
   bindToggle('tWx','wx');
+  bindToggle('tAuto','autoFind');
   bindToggle('tTheme','light', applyTheme);
   $('vibSupport').textContent = canVib ? 'Understøttes på denne telefon' : 'Understøttes ikke i browseren her – brug lyd i stedet';
   if (!canVib) $('tVib').style.opacity = '.45';
@@ -1697,6 +1778,7 @@ function logText(t){
         ', klaret ' + sc.solved + ' %) – ' + r.pct + '% på sporet' + (r.manual ? ' (registreret manuelt)' : ', max ' + D(r.max) + ', snit ' + D(r.avg)) +
         ', ' + r.found + '/' + r.total + ' genstande' + (r.manual ? '' : ', ' + fmtTime(r.dur)) + (r.age!=null?', sporet var '+ageTxt(r.age):''));
       if (sc.diff.parts.length) L.push('   sværhedspoint: ' + sc.diff.parts.map(x=>x.k+' +'+x.v).join(', '));
+      if (r.speed) L.push('   tempo: ' + spd(r.speed.all) + (r.speed.legs.length > 1 ? ' · ' + r.speed.legs.map((v,i)=>'ben ' + (i+1) + ' ' + (v==null?'–':spd(v))).join(', ') : ''));
       if (r.feel) L.push('   min vurdering: ' + feelTxt(r.feel) + (r.note ? ' – ' + r.note : ''));
       else if (r.note) L.push('   bemærkning: ' + r.note);
     });

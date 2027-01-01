@@ -15,6 +15,8 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Sporets forløb** – genereres automatisk ud fra sporets geometri
 - **Gemmer undervejs** – lukkes appen, mens et spor lægges eller midt i en gennemgang, kan den gemmes, fortsættes eller
   kasseres fra forsiden
+- **Manuel registrering** – en gennemgang, der ikke blev optaget, kan indtastes bagefter og
+  tæller med i score og træner
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang
 - **Sværhedsgrad og score** – hvert spor får point efter længde, knæk, sporalder, bund,

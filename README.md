@@ -1,12 +1,12 @@
 # Hundespor
 
 Web-app til sporarbejde med hund. Læg et spor med telefonens GPS, markér genstande
-og knæk undervejs, og gå sporet igen bagefter: appen viser afvigelsen i meter og
+undervejs, og gå sporet igen bagefter: appen viser afvigelsen i meter og
 vibrerer, når du kommer mere end 5 meter væk.
 
 ## Funktioner
 
-- **Læg spor** – GPS-optagelse med markering af genstande og knæk
+- **Læg spor** – GPS-optagelse med markering af genstande. Knæk findes automatisk
 - **Gå spor** – live afvigelse i meter, venstre/højre-korrektion, vibration ved afvigelse,
   knap til at markere fundne genstande
 - **Logbog pr. spor** – sted, bund, vindretning og -styrke, vejr, temperatur, hund/fører og noter.

@@ -186,7 +186,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
       <div class="stats">
         <div class="stat"><b id="rDist">0</b><span id="rDistU">meter</span></div>
         <div class="stat"><b id="rTime">0:00</b><span>varighed</span></div>
-        <div class="stat"><b id="rMarks">0</b><span>markeringer</span></div>
+        <div class="stat"><b id="rMarks">0</b><span>genstande</span></div>
       </div>
       <div class="mapwrap"><canvas id="map"></canvas>
         <div class="mapbtns">
@@ -195,10 +195,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
           <button class="iconbtn" data-zoom="fit">⤢</button>
         </div>
       </div>
-      <div class="row">
-        <button class="btn" id="mGenstand" style="flex:2">🎯 Genstand</button>
-        <button class="btn" id="mKnaek">↳ Knæk</button>
-      </div>
+      <button class="btn" id="mGenstand" style="padding:26px;font-size:21px;border:2px solid var(--warn)">🎯 Genstand</button>
       <div class="row">
         <button class="btn ghost sm" id="recCancel" style="flex:1">Kassér</button>
         <button class="btn primary" id="recSave" style="flex:2;padding:16px">Gem spor</button>
@@ -785,12 +782,12 @@ function recFix(){
 function drawRec(){
   if (!REC) return;
   $('rDist').textContent = distVal(REC.dist);
-  $('rMarks').textContent = REC.marks.length;
+  $('rMarks').textContent = REC.marks.filter(m => m.type === 'genstand').length;
   if (PLAN) renderPlan();
   const o = REC.origin;
   if (!o){ M1.draw({ track:[], marks:[], bounds:null }); return; }
   const track = REC.pts.map(p => proj(p,o));
-  const marks = REC.marks.map(m => Object.assign(proj(m,o), { no:m.no, type:m.type }));
+  const marks = cornerMarks(track).concat(REC.marks.filter(m => m.type === 'genstand').map(m => Object.assign(proj(m,o), { no:m.no, type:m.type })));
   const me = fix ? proj(fix,o) : null;
   M1.draw({ track, marks, me, acc: fix ? fix.acc : 0, heading: fix ? fix.heading : null,
             bounds: bounds([track, marks, me?[me]:[]]) });
@@ -809,12 +806,11 @@ function addMark(type){
   REC.marks.push(m);
   if (!REC.pts.length) REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) });
   buzz([60,50,60]); beep(880,.09,.2);
-  toast(type === 'genstand' ? 'Genstand ' + m.no + ' markeret' : 'Knæk markeret');
+  toast('Genstand ' + m.no + ' markeret');
   drawRec();
   saveRecDraft();
 }
 $('mGenstand').onclick = ()=>addMark('genstand');
-$('mKnaek').onclick = ()=>addMark('knaek');
 $('recCancel').onclick = ()=>confirmSheet('Kassér sporet?','Kassér',()=>{ dropRec(); clearInterval(recTimer); go('home'); renderHomeAll(); }, true);
 $('recSave').onclick = askSave;
 
@@ -861,7 +857,7 @@ function renderDetail(){
   $('dAge').textContent = fmtAge(Date.now() - (t.laidEnd || t.created));
   const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
   const track = t.pts.map(p => proj(p,o));
-  const marks = t.marks.map(m => Object.assign(proj(m,o), { no:m.no, type:m.type }));
+  const marks = cornerMarks(track).concat(t.marks.filter(m => m.type === 'genstand').map(m => Object.assign(proj(m,o), { no:m.no, type:m.type })));
   const walk = (showRun >= 0 && t.runs[showRun] && t.runs[showRun].path)
              ? t.runs[showRun].path.map(p => proj({lat:p[0],lon:p[1]}, o)) : null;
   M3.auto = true;
@@ -1188,7 +1184,7 @@ $('fChips').onclick = e => {
 
 function drawFollow(me, near){
   const T = FOL.T;
-  const marks = FOL.marks.map(m => Object.assign(proj(m, FOL.o), { no:m.no, type:m.type, found:m.found }));
+  const marks = cornerMarks(T).concat(FOL.marks.filter(m => m.type === 'genstand').map(m => Object.assign(proj(m, FOL.o), { no:m.no, type:m.type, found:m.found })));
   const walk = FOL.walk.map(p => proj(p, FOL.o));
   M2.draw({ track:T, marks, walk, me, near, acc: fix.acc, heading: fix.heading,
             corridor: SET.thresh,
@@ -1232,7 +1228,9 @@ function trackLegs(T){
     const a = idx[k], b = idx[k+1];
     const deg = bearDeg(T[b].x-T[a].x, T[b].y-T[a].y), len = Math.hypot(T[b].x-T[a].x, T[b].y-T[a].y);
     const prev = legs[legs.length-1];
-    if (prev && (len < 8 || Math.abs(((deg-prev.deg+540)%360)-180) < 35)) prev.b = b;
+    const first = legs.length === 1 && Math.hypot(T[prev?.b]?.x - T[0].x, T[prev?.b]?.y - T[0].y) < 8;
+    if (first){ prev.b = b; prev.deg = deg; }   /* GPS-udsving lige ved starten er ikke et knæk */
+    else if (prev && (len < 8 || Math.abs(((deg-prev.deg+540)%360)-180) < 35)) prev.b = b;
     else legs.push({ a, b, deg });
   }
   return legs;
@@ -1347,7 +1345,9 @@ function download(name, data, mime){
 function toGPX(t){
   const x = s => esc(s);
   let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Hundespor" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(t.name)}</name><time>${new Date(t.created).toISOString()}</time></metadata>\n`;
-  t.marks.forEach(m => {
+  const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
+  const knaek = cornerMarks(t.pts.map(p => proj(p,o))).map(c => Object.assign({ type:'knaek' }, t.pts[c.i]));
+  t.marks.filter(m => m.type === 'genstand').concat(knaek).forEach(m => {
     g += `<wpt lat="${m.lat}" lon="${m.lon}"><name>${m.type==='genstand'?'Genstand '+m.no:'Knæk'}</name><time>${new Date(m.t).toISOString()}</time></wpt>\n`;
   });
   g += `<trk><name>${x(t.name)}</name><trkseg>\n`;
@@ -1556,39 +1556,32 @@ function dpKeep(P, eps){
   }
   return keep;
 }
+/* knækkene som kryds på kortet, ud fra projicerede punkter */
+function cornerMarks(P){
+  return P.length < 3 ? [] : trackLegs(P).slice(1).map(l => ({ x:P[l.a].x, y:P[l.a].y, i:l.a, type:'knaek' }));
+}
 function courseEvents(t){
   const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
   const P = t.pts.map(p => proj(p,o));
   const cum = [0];
   for (let i=1;i<P.length;i++) cum[i] = cum[i-1] + Math.hypot(P[i].x-P[i-1].x, P[i].y-P[i-1].y);
-  const keep = dpKeep(P, 7);
-  const idx = []; keep.forEach((k,i)=>{ if (k) idx.push(i); });
   const ev = [];
-  let prevDeg = null, leg = 0;
-  for (let k=0;k<idx.length-1;k++){
-    const a = P[idx[k]], b = P[idx[k+1]];
-    const len = cum[idx[k+1]] - cum[idx[k]];
-    if (len < 8 && k > 0 && k < idx.length-2) continue;
-    const dg = bearDeg(b.x-a.x, b.y-a.y);
-    leg++;
-    let txt;
-    if (prevDeg == null) txt = 'Start mod ' + bear16(b.x-a.x, b.y-a.y) + ' – ' + D(len);
-    else {
-      let dd = ((dg - prevDeg + 540) % 360) - 180;
-      const side = dd > 0 ? 'højre' : 'venstre';
-      txt = (Math.abs(dd) >= 35 ? 'Knæk mod ' + side + ' (ca. ' + Math.round(Math.abs(dd)) + '°) – ' : 'Videre – ')
-          + D(len) + ' mod ' + bear16(b.x-a.x, b.y-a.y);
-    }
-    ev.push({ at: cum[idx[k]], order: 0, txt });
+  let prevDeg = null;
+  trackLegs(P).forEach(l => {
+    const a = P[l.a], b = P[l.b], len = cum[l.b] - cum[l.a], dg = bearDeg(b.x-a.x, b.y-a.y);
+    const dd = prevDeg == null ? 0 : ((dg - prevDeg + 540) % 360) - 180;
+    ev.push({ at: cum[l.a], order: 0, txt: prevDeg == null
+      ? 'Start mod ' + bear16(b.x-a.x, b.y-a.y) + ' – ' + D(len)
+      : 'Knæk mod ' + (dd > 0 ? 'højre' : 'venstre') + ' (ca. ' + Math.round(Math.abs(dd)) + '°) – ' + D(len) + ' mod ' + bear16(b.x-a.x, b.y-a.y) });
     prevDeg = dg;
-  }
+  });
   /* markeringer placeret på sporet */
-  t.marks.forEach(m => {
+  t.marks.filter(m => m.type === 'genstand').forEach(m => {
     const q = proj(m,o);
     let bi = 0, bd = Infinity;
     P.forEach((p,i)=>{ const d = Math.hypot(p.x-q.x, p.y-q.y); if (d < bd){ bd = d; bi = i; } });
     ev.push({ at: cum[bi], order: 1,
-      txt: (m.type === 'genstand' ? '🎯 Genstand ' + m.no : '↳ Knæk markeret') + ' – ' + D(cum[bi]) + ' inde i sporet' });
+      txt: '🎯 Genstand ' + m.no + ' – ' + D(cum[bi]) + ' inde i sporet' });
   });
   ev.sort((a,b) => a.at - b.at || a.order - b.order);
   const end = P[P.length-1];
@@ -1768,7 +1761,7 @@ function logHtml(t){
   add('Lagt', fmtDate(t.created) + (t.laidEnd && t.laidEnd - t.created > 60000 ? ' – ' + new Date(t.laidEnd).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'}) : ''));
   add('Sted', l.place);
   add('Længde', D2(t.dist) + (t.laidEnd ? ' på ' + fmtTime(t.laidEnd - t.created) : ''));
-  add('Genstande', t.marks.filter(m => m.type === 'genstand').length + ' · knæk markeret: ' + t.marks.filter(m => m.type === 'knaek').length);
+  add('Genstande', t.marks.filter(m => m.type === 'genstand').length + ' · knæk: ' + cornerCount(t));
   add('Bund', (l.ground && l.ground.length) ? l.ground.join(', ') : '');
   add('Vind', l.wind ? (l.wind === 'Stille' ? 'Stille' : 'Fra ' + l.wind) + (l.windSpd != null ? ' · ' + l.windSpd + ' m/s' : '') : (l.windSpd != null ? l.windSpd + ' m/s' : ''));
   add('Vejr', [l.sky, l.temp != null ? l.temp + ' °C' : ''].filter(Boolean).join(' · '));
@@ -1785,7 +1778,7 @@ function logText(t){
   L.push('Lagt: ' + fmtDate(t.created));
   if (l.place) L.push('Sted: ' + l.place);
   L.push('Længde: ' + D2(t.dist) + ', varighed ' + fmtTime((t.laidEnd||t.created) - t.created));
-  L.push('Genstande: ' + t.marks.filter(m=>m.type==='genstand').length + ', knæk: ' + t.marks.filter(m=>m.type==='knaek').length);
+  L.push('Genstande: ' + t.marks.filter(m=>m.type==='genstand').length + ', knæk: ' + cornerCount(t));
   if (l.ground && l.ground.length) L.push('Bund: ' + l.ground.join(', '));
   if (l.wind || l.windSpd != null) L.push('Vind: ' + (l.wind ? (l.wind==='Stille'?'stille':'fra '+l.wind) : '') + (l.windSpd!=null?' '+l.windSpd+' m/s':''));
   if (l.sky || l.temp != null) L.push('Vejr: ' + [l.sky, l.temp!=null?l.temp+' °C':''].filter(Boolean).join(', '));

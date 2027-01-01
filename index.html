@@ -167,6 +167,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
     <!-- ============ HJEM ============ -->
     <section class="screen on" id="s-home">
       <button class="btn" id="install" hidden style="border-color:var(--accent);color:var(--accent)">⬇&nbsp; Installér appen på hjemmeskærmen</button>
+      <div class="card" id="draftCard" hidden style="border-color:var(--warn)"></div>
       <div class="card" id="trainCard" hidden></div>
       <button class="btn primary" id="newTrack">＋&nbsp; Læg nyt spor</button>
       <div id="homeList"></div>
@@ -435,7 +436,7 @@ function load(){
 }
 const _memo = new Map();
 function memo(key, fn){ if (_memo.has(key)) return _memo.get(key); const v = fn(); _memo.set(key, v); return v; }
-function saveTracks(){ _memo.clear(); try { localStorage.setItem(LS_T, JSON.stringify(TRACKS)); } catch(e){ toast('Kunne ikke gemme – hukommelsen er fuld', true); } }
+function saveTracks(){ _memo.clear(); try { localStorage.setItem(LS_T, JSON.stringify(TRACKS)); return true; } catch(e){ toast('Kunne ikke gemme – hukommelsen er fuld', true); return false; } }
 function saveSet(){ try { localStorage.setItem(LS_S, JSON.stringify(SET)); } catch(e){} }
 
 /* ========================= FEEDBACK ========================= */
@@ -824,7 +825,7 @@ function renderHome(){
     }).join('');
 }
 function esc(s){ return String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c])); }
-function renderHomeAll(){ renderHome(); try { renderTrainCard(); } catch(e){ $('trainCard').hidden = true; } }
+function renderHomeAll(){ renderHome(); try { renderDraftCard(); } catch(e){ $('draftCard').hidden = true; } try { renderTrainCard(); } catch(e){ $('trainCard').hidden = true; } }
 $('homeList').addEventListener('click', e => {
   const it = e.target.closest('[data-open]'); if (it) openTrack(it.dataset.open);
 });
@@ -899,13 +900,12 @@ $('dFollow').onclick = ()=>startFollow(CUR);
 /* ========================= GÅ SPOR ========================= */
 let FOL = null, folTimer = null;
 
-function startFollow(t){
-  initAudio();
+function buildFol(t){
   const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
   const T = t.pts.map(p => proj(p,o));
   const cum = [0];
   for (let i=1;i<T.length;i++) cum[i] = cum[i-1] + Math.hypot(T[i].x-T[i-1].x, T[i].y-T[i-1].y);
-  FOL = {
+  return {
     track: t, o, T, cum, total: cum[cum.length-1] || 1,
     marks: t.marks.map(m => ({ lat:m.lat, lon:m.lon, no:m.no, type:m.type, found:false })),
     walk: [], phase:'start', t0: Date.now(), lastIdx: null,
@@ -914,7 +914,20 @@ function startFollow(t){
     total_objs: t.marks.filter(m => m.type === 'genstand').length,
     laid: (t.laidEnd || t.created), age: Date.now() - (t.laidEnd || t.created)
   };
-  if (SET.wx) fetchWeather(o.lat, o.lon).then(w => { if (FOL) FOL.wx = w; });
+}
+function startFollow(t){
+  initAudio();
+  const old = readDraft();
+  if (old){   /* en uafsluttet gennemgang må ikke blive overskrevet */
+    if (!storeRun(restoreFol(old), old.saved)) return;
+    clearDraft(); toast('Den uafsluttede gennemgang er gemt');
+  }
+  FOL = buildFol(t);
+  const f = FOL;
+  if (SET.wx) fetchWeather(f.o.lat, f.o.lon).then(w => { f.wx = w; });
+  openFollow();
+}
+function openFollow(){
   go('follow');
   $('fChips').innerHTML = '';
   renderFollowUI(null);
@@ -1007,6 +1020,51 @@ function followFix(){
   const prog = Math.min(100, Math.round((FOL.cum[n.i] + n.t*Math.sqrt(n.L2)) / FOL.total * 100));
   renderFollowUI({ dev, side, bad, prog });
   drawFollow(me, { x:n.cx, y:n.cy });
+  saveDraft();
+}
+
+/* ========================= UAFSLUTTET GENNEMGANG ========================= */
+const LS_F = 'hundespor.draft.v1';
+const DRAFT_KEYS = ['t0','walk','maxDev','sumDev','nDev','onDev','found','age','wx'];
+function saveDraft(){
+  if (!FOL || FOL.phase !== 'run') return;
+  const d = { id: FOL.track.id, saved: Date.now(), found_no: FOL.marks.filter(m => m.found).map(m => m.no) };
+  DRAFT_KEYS.forEach(k => d[k] = FOL[k]);
+  try { localStorage.setItem(LS_F, JSON.stringify(d)); } catch(e){}
+}
+function clearDraft(){ try { localStorage.removeItem(LS_F); } catch(e){} }
+function readDraft(){
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_F));
+    if (d && d.nDev > 3 && TRACKS.some(t => t.id === d.id)) return d;
+  } catch(e){}
+  return null;
+}
+function restoreFol(d){
+  const f = buildFol(TRACKS.find(t => t.id === d.id));
+  DRAFT_KEYS.forEach(k => f[k] = d[k]);
+  f.phase = 'run';
+  f.marks.forEach(m => m.found = d.found_no.includes(m.no));
+  return f;
+}
+function renderDraftCard(){
+  const el = $('draftCard'), d = readDraft();
+  el.hidden = !d;
+  if (!d) return;
+  const t = TRACKS.find(x => x.id === d.id);
+  el.innerHTML = '<h2>Gennemgang ikke afsluttet</h2>' +
+    '<div style="font-weight:650">' + esc(t.name) + '</div>' +
+    '<div class="small muted" style="margin:2px 0 12px">' + fmtDate(d.saved) + ' · ' + fmtTime(d.saved - d.t0) +
+    ' · ' + Math.round(d.onDev/d.nDev*100) + ' % på sporet</div>' +
+    '<button class="btn primary" id="drSave" style="padding:14px;margin-bottom:8px">Gem gennemgangen</button>' +
+    '<div class="row"><button class="btn sm" id="drGo">Fortsæt</button><button class="btn sm ghost" id="drDel">Kassér</button></div>';
+  $('drSave').onclick = ()=>{ FOL = restoreFol(d); finishFollow(d.saved); };
+  $('drGo').onclick = ()=>{
+    initAudio(); FOL = restoreFol(d);
+    FOL.t0 = Date.now() - (d.saved - d.t0);   /* pausen tæller ikke med i tiden */
+    openFollow();
+  };
+  $('drDel').onclick = ()=>confirmSheet('Kassér gennemgangen?','Kassér',()=>{ clearDraft(); renderHomeAll(); }, true);
 }
 
 function alarmPulse(dev){
@@ -1054,27 +1112,34 @@ function drawFollow(me, near){
 
 $('fStop').onclick = ()=>confirmSheet('Afslut gennemgangen?','Afslut', finishFollow);
 
-function finishFollow(){
+function storeRun(f, end){
+  const t = f.track, dur = end - f.t0;
+  const run = {
+    t: end, dur, age: f.age,
+    pct: Math.round(f.onDev/f.nDev*100),
+    max: Math.round(f.maxDev),
+    avg: Math.round(f.sumDev/f.nDev*10)/10,
+    found: f.found, total: f.total_objs, wx: f.wx || null,
+    path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
+  };
+  t.runs = t.runs || [];
+  t.runs.unshift(run);
+  if (t.runs.length > 12) t.runs.length = 12;
+  t.runs.forEach((r,i) => { if (i > 3) delete r.path; });
+  if (!saveTracks()){ t.runs.shift(); return null; }
+  return run;
+}
+function finishFollow(endedAt){
   if (!FOL){ return go('home'); }
   clearInterval(folTimer);
-  if (FOL) FOL.alarm = false;
+  FOL.alarm = false;
   buzz(0);
   const f = FOL, t = f.track;
-  const dur = Date.now() - f.t0;
   if (f.phase === 'run' && f.nDev > 3){
-    const run = {
-      t: Date.now(), dur, age: f.age,
-      pct: Math.round(f.onDev/f.nDev*100),
-      max: Math.round(f.maxDev),
-      avg: Math.round(f.sumDev/f.nDev*10)/10,
-      found: f.found, total: f.total_objs, wx: f.wx || null,
-      path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
-    };
-    t.runs = t.runs || [];
-    t.runs.unshift(run);
-    if (t.runs.length > 12) t.runs.length = 12;
-    t.runs.forEach((r,i) => { if (i > 3) delete r.path; });
-    saveTracks();
+    const run = storeRun(f, endedAt || Date.now());
+    if (!run){ FOL = null; go('home'); renderHomeAll(); return; }   /* kladden beholdes */
+    clearDraft();
+    const dur = run.dur;
     FOL = null; CUR = t; go('detail'); renderDetail(); renderHomeAll();
     const sc = runScore(t, run);
     sheet(`<h3>Resultat</h3>
@@ -1106,7 +1171,8 @@ function finishFollow(){
       if (run.feel) toast('Vurdering gemt');
     };
   } else {
-    FOL = null; CUR = t; go('detail'); renderDetail();
+    clearDraft();
+    FOL = null; CUR = t; go('detail'); renderDetail(); renderHomeAll();
   }
 }
 

@@ -321,7 +321,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
       </div>
       <div class="card">
         <h2>Genstande</h2>
-        <div class="sw"><div><div class="t">Markér fund automatisk</div><div class="d">Slået fra trykker du selv på Genstand fundet. Slået til markeres en genstand, når GPS'en er tæt nok på.</div></div><div class="toggle" id="tAuto" role="switch"></div></div>
+        <div class="sw"><div><div class="t">Markér fund automatisk</div><div class="d">Registrerer en genstand, når du står stille i 12 sekunder tæt på den. Du bekræfter fundene, når du afslutter. Knappen Genstand fundet virker stadig.</div></div><div class="toggle" id="tAuto" role="switch"></div></div>
       </div>
       <div class="card">
         <h2>Signal</h2>
@@ -433,7 +433,7 @@ function trackLength(pts){
 /* ========================= DATA ========================= */
 const LS_T = 'hundespor.tracks.v1', LS_S = 'hundespor.settings.v1';
 const DEF = { thresh:5, radius:8, vib:true, snd:true, flash:true, accGate:true, wake:true, light:false, wx:true,
-  unit:'skridt', autoFind:false, stepLen:0.75, tempo:'normal' };
+  unit:'skridt', autoFind:false, findR:10, stepLen:0.75, tempo:'normal' };
 let SET = Object.assign({}, DEF);
 let TRACKS = [];
 
@@ -971,8 +971,11 @@ function startFollow(t){
   initAudio();
   const old = readDraft();
   if (old){   /* en uafsluttet gennemgang må ikke blive overskrevet */
-    if (!storeRun(restoreFol(old), old.saved)) return;
-    clearDraft(); toast('Den uafsluttede gennemgang er gemt');
+    const f0 = restoreFol(old), save = ()=>{
+      if (!storeRun(f0, old.saved)) return;
+      clearDraft(); toast('Den uafsluttede gennemgang er gemt'); startFollow(t);
+    };
+    return needsConfirm(f0) ? confirmFinds(f0, save) : save();
   }
   FOL = buildFol(t);
   const f = FOL;
@@ -989,6 +992,7 @@ function openFollow(){
     if (!FOL || FOL.phase !== 'run') return;
     $('fTime').textContent = fmtTime(Date.now()-FOL.t0);
     if (FOL.alarm && FOL.lastDev != null) alarmPulse(FOL.lastDev);
+    checkStill();
   }, 500);
 }
 
@@ -1059,15 +1063,8 @@ function followFix(){
     if (FOL.alarm) alarmPulse(dev);
   }
 
-  /* genstande fundet */
-  FOL.marks.forEach(m => {
-    if (!SET.autoFind || m.found || m.type !== 'genstand') return;
-    if (distM(fix, m) <= SET.radius){
-      m.found = true; FOL.found++;
-      buzz([70,70,70,70,260]); beep(1318,.1,.3); setTimeout(()=>beep(1760,.14,.3), 130);
-      toast('✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')');
-    }
-  });
+  /* flytter man sig mere end 5 m, starter ventetiden forfra */
+  if (fix.acc <= 20 && (!FOL.still || distM(FOL.still, fix) > 5)) FOL.still = { lat:fix.lat, lon:fix.lon, since:Date.now(), used:false };
 
   const prog = Math.min(100, Math.round((FOL.cum[n.i] + n.t*Math.sqrt(n.L2)) / FOL.total * 100));
   renderFollowUI({ dev, side, bad, prog });
@@ -1080,7 +1077,7 @@ const LS_F = 'hundespor.draft.v1';
 const DRAFT_KEYS = ['t0','walk','maxDev','sumDev','nDev','onDev','found','age','wx'];
 function saveDraft(){
   if (!FOL || FOL.phase !== 'run') return;
-  const d = { id: FOL.track.id, saved: Date.now(), found_no: FOL.marks.filter(m => m.found).map(m => m.no) };
+  const d = { id: FOL.track.id, saved: Date.now(), found_no: FOL.marks.filter(m => m.found).map(m => m.no), auto_no: FOL.marks.filter(m => m.auto).map(m => m.no) };
   DRAFT_KEYS.forEach(k => d[k] = FOL[k]);
   try { localStorage.setItem(LS_F, JSON.stringify(d)); } catch(e){}
 }
@@ -1096,7 +1093,7 @@ function restoreFol(d){
   const f = buildFol(TRACKS.find(t => t.id === d.id));
   DRAFT_KEYS.forEach(k => f[k] = d[k]);
   f.phase = 'run';
-  f.marks.forEach(m => m.found = d.found_no.includes(m.no));
+  f.marks.forEach(m => { m.found = d.found_no.includes(m.no); m.auto = (d.auto_no || []).includes(m.no); });
   return f;
 }
 function renderDraftCard(){
@@ -1110,7 +1107,10 @@ function renderDraftCard(){
     ' · ' + Math.round(d.onDev/d.nDev*100) + ' % på sporet</div>' +
     '<button class="btn primary" id="drSave" style="padding:14px;margin-bottom:8px">Gem gennemgangen</button>' +
     '<div class="row"><button class="btn sm" id="drGo">Fortsæt</button><button class="btn sm ghost" id="drDel">Kassér</button></div>';
-  $('drSave').onclick = ()=>{ FOL = restoreFol(d); finishFollow(d.saved); };
+  $('drSave').onclick = ()=>{
+    const f = restoreFol(d), save = ()=>{ FOL = f; finishFollow(d.saved); };
+    needsConfirm(f) ? confirmFinds(f, save) : save();
+  };
   $('drGo').onclick = ()=>{
     initAudio(); FOL = restoreFol(d);
     FOL.t0 = Date.now() - (d.saved - d.t0);   /* pausen tæller ikke med i tiden */
@@ -1153,16 +1153,27 @@ function renderFollowUI(s){
 
 function renderChips(){
   const objs = FOL.marks.filter(m => m.type === 'genstand');
-  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no}</button>`).join('')
+  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no}${m.auto?' (auto)':''}</button>`).join('')
     || '<span class="chip">Ingen genstande på dette spor</span>';
   $('fFound').hidden = !(FOL.phase === 'run' && objs.some(m => !m.found));
 }
-function setFound(m, yes){
-  m.found = yes; FOL.found = FOL.marks.filter(x => x.found).length;
-  if (yes){ buzz([70,70,70,70,260]); beep(1318,.1,.3); toast('✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')'); }
+function setFound(m, yes, auto){
+  m.found = yes; m.auto = yes && !!auto; FOL.found = FOL.marks.filter(x => x.found).length;
+  if (yes){ buzz([70,70,70,70,260]); beep(1318,.1,.3); toast(auto ? 'Genstand ' + m.no + ' registreret – bekræft til sidst' : '✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')'); }
   renderChips(); saveDraft();
 }
+const STILL_MS = 12000;
+function checkStill(){
+  const a = FOL.still;
+  if (!SET.autoFind || !a || a.used || Date.now() - a.since < STILL_MS) return;
+  const near = FOL.marks.filter(m => m.type === 'genstand' && !m.found && distM(fix, m) <= SET.findR)
+    .sort((x,y) => distM(fix,x) - distM(fix,y))[0];
+  if (!near) return;
+  a.used = true;   /* højst ét fund pr. ophold */
+  setFound(near, true, true);
+}
 $('fFound').onclick = ()=>{
+  if (FOL && FOL.still) FOL.still.used = true;
   if (!FOL) return;
   const open = FOL.marks.filter(m => m.type === 'genstand' && !m.found);
   if (!open.length) return;
@@ -1184,7 +1195,28 @@ function drawFollow(me, near){
             bounds: bounds([T, marks, [me]]) });
 }
 
+function needsConfirm(f){
+  return f.phase === 'run' && f.total_objs > 0 && (SET.autoFind || f.marks.some(m => m.auto));
+}
+function confirmFinds(f, done){
+  const list = f.marks.filter(m => m.type === 'genstand').map(m => ({ m, found: m.found }));
+  sheet('<h3>Hvilke genstande fandt I?</h3><p class="small muted" style="margin:-6px 0 12px">Tryk for at rette, og bekræft.</p><div class="pick" id="_cf"></div>' +
+    '<div class="row" style="margin-top:16px"><button class="btn ghost" id="_cno">Fortryd</button><button class="btn primary" id="_cok" style="padding:16px">Bekræft</button></div>');
+  const draw = ()=>{
+    $('_cf').innerHTML = list.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' +
+      (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + (x.m.auto ? ' (auto)' : '') + '</button>').join('');
+  };
+  draw();
+  $('_cf').onclick = e => { const b = e.target.closest('[data-i]'); if (b){ const x = list[+b.dataset.i]; x.found = !x.found; draw(); } };
+  $('_cno').onclick = closeSheet;
+  $('_cok').onclick = ()=>{
+    list.forEach(x => { x.m.found = x.found; x.m.auto = false; });
+    f.found = list.filter(x => x.found).length;
+    closeSheet(); done();
+  };
+}
 function askFinish(){
+  if (FOL && needsConfirm(FOL)){ const end = Date.now(); return confirmFinds(FOL, ()=>finishFollow(end)); }
   const left = FOL ? FOL.total_objs - FOL.found : 0;
   confirmSheet('Afslut gennemgangen?' + (FOL && FOL.phase === 'run' && left > 0 ? '<div class="small muted" style="margin-top:6px;font-weight:400">Du har markeret ' + FOL.found + ' af ' + FOL.total_objs + ' genstande som fundet.</div>' : ''), 'Afslut', finishFollow);
 }
@@ -1366,13 +1398,13 @@ function bindToggle(id, key, after){
 }
 function sliderToM(v){ return SET.unit === 'skridt' ? v*(SET.stepLen || 0.75) : v; }
 function threshLbl(){ return 'Vibrér når jeg er mere end ' + D(SET.thresh) + ' fra sporet'; }
-function radLbl(){ return 'Genstand regnes som fundet inden for ' + D(SET.radius); }
+function radLbl(){ return 'Automatisk fund: stå stille inden for ' + D(SET.findR) + ' af genstanden'; }
 function setupSliders(){
   const sk = SET.unit === 'skridt', L = SET.stepLen || 0.75;
   const t = $('vThresh'), r = $('vRad');
   const put = (el, mn, mx, val) => { el.min = mn; el.max = mx; el.step = 1; el.value = Math.max(mn, Math.min(mx, Math.round(val))); };
-  if (sk){ put(t, 3, 34, SET.thresh/L); put(r, 4, 34, SET.radius/L); }
-  else   { put(t, 2, 25, SET.thresh);   put(r, 3, 25, SET.radius); }
+  if (sk){ put(t, 3, 34, SET.thresh/L); put(r, 4, 34, SET.findR/L); }
+  else   { put(t, 2, 25, SET.thresh);   put(r, 3, 25, SET.findR); }
   $('vThreshLbl').textContent = threshLbl();
   $('vRadLbl').textContent = radLbl();
 }
@@ -1395,7 +1427,7 @@ function initSettings(){
   $('dDistU').textContent = distUnit();
   setupSliders();
   $('vThresh').oninput = e => { SET.thresh = sliderToM(+e.target.value); $('vThreshLbl').textContent = threshLbl(); saveSet(); };
-  $('vRad').oninput   = e => { SET.radius = sliderToM(+e.target.value); $('vRadLbl').textContent = radLbl(); saveSet(); };
+  $('vRad').oninput   = e => { SET.findR = sliderToM(+e.target.value); $('vRadLbl').textContent = radLbl(); saveSet(); };
   bindToggle('tVib','vib', ()=>{ if (SET.vib) buzz([120]); });
   bindToggle('tSnd','snd', ()=>{ initAudio(); if (SET.snd) beep(880,.1,.2); });
   bindToggle('tFlash','flash');

@@ -17,7 +17,7 @@ vibrerer, når du kommer mere end 5 meter væk.
   kasseres fra forsiden
 - **Manuel registrering** – en gennemgang, der ikke blev optaget, kan indtastes bagefter og
   tæller med i score og træner
-- **Fund og tempo** – fundne genstande markeres med en knap (eller automatisk, hvis slået til),
+- **Fund og tempo** – fundne genstande markeres med en knap (eller kan registreres automatisk ved 12 sekunders ophold tæt på, med bekræftelse til sidst),
   og tempoet vises samlet og pr. ben
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang

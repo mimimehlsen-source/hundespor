@@ -195,6 +195,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
           <button class="iconbtn" data-zoom="fit">⤢</button>
         </div>
       </div>
+      <div><div class="small muted" style="margin-bottom:6px">Materiale på næste genstand</div><div class="pick" id="recMat"></div></div>
       <button class="btn" id="mGenstand" style="padding:26px;font-size:21px;border:2px solid var(--warn)">🎯 Genstand</button>
       <div class="row">
         <button class="btn ghost sm" id="recCancel" style="flex:1">Kassér</button>
@@ -211,6 +212,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
       <div class="card" id="tvAdj"></div>
       <div class="card" id="tvWhy"></div>
       <div class="card" id="tvHist"></div>
+      <div class="card" id="tvMat"></div>
       <button class="btn primary" id="tvStart">▶&nbsp; Læg dette spor nu</button>
       <button class="btn ghost sm" id="tvSkip" style="width:100%">Spring over – foreslå noget andet</button>
     </section>
@@ -293,6 +295,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
       <button class="btn primary" id="dFollow">▶&nbsp; Gå dette spor</button>
       <button class="btn" id="dManual">✎&nbsp; Registrér gennemgang manuelt</button>
       <div class="card" id="dScore"></div>
+      <div class="card" id="dObjs"></div>
       <div class="card" id="dLog"></div>
       <div class="card" id="dCourse"></div>
       <div class="card" id="dRuns"></div>
@@ -668,6 +671,38 @@ function bounds(groups){
   return any ? {minx,maxx,miny,maxy} : null;
 }
 
+/* ========================= MATERIALER ========================= */
+/* rækkefølgen er sværhedsgraden for hunden, lettest først */
+const MAT = ['Træ','Tekstil','Læder','Andet','Plast','Metal'];
+function matOf(m){ return MAT.includes(m.mat) ? m.mat : 'Træ'; }
+function objsOf(t){ return t.marks.filter(m => m.type === 'genstand'); }
+function renderRecMat(){
+  if (!REC) return;
+  pickRowGen('recMat', MAT, REC.nextMat || 'Træ', v => { REC.nextMat = v; renderRecMat(); });
+}
+/* Fundet eller ej pr. genstand. Ældre gennemgange gemte kun antallet, så dér
+   kendes det kun, når alle eller ingen blev fundet. */
+function wasFound(run, m){
+  if (run.found_no) return run.found_no.includes(m.no);
+  return run.found === run.total ? true : run.found === 0 ? false : null;
+}
+function matStats(){
+  const S = {};
+  TRACKS.forEach(t => (t.runs || []).forEach(r => objsOf(t).forEach(m => {
+    const f = wasFound(r, m); if (f === null) return;
+    const x = S[matOf(m)] || (S[matOf(m)] = { n:0, found:0 });
+    x.n++; if (f) x.found++;
+  })));
+  return S;
+}
+function matStatsHtml(){
+  const S = matStats();
+  const rows = MAT.filter(k => S[k]).map(k => '<div class="logrow"><div class="k">' + k + '</div><div class="v">fundet ' + S[k].found + ' af ' + S[k].n + ' (' + Math.round(S[k].found/S[k].n*100) + ' %)</div></div>').join('');
+  return '<h2>Genstande efter materiale</h2>' + (rows
+    ? rows + '<p class="tiny muted" style="margin:8px 0 0">Materialerne står med det letteste øverst. Der skal en del fund til, før tallene siger noget sikkert.</p>'
+    : '<p class="small muted" style="margin:0">Ingen gennemgange med genstande endnu.</p>');
+}
+
 /* ========================= NAVIGATION ========================= */
 let MODE = 'home';
 const SCREENS = { home:'s-home', rec:'s-rec', save:'s-save', follow:'s-follow', detail:'s-detail', train:'s-train', set:'s-set' };
@@ -676,6 +711,7 @@ let prevMode = 'home';
 
 function go(m){
   MODE = m;
+  if (m === 'rec') renderRecMat();
   Object.entries(SCREENS).forEach(([k,id]) => $(id).classList.toggle('on', k === m));
   $('title').textContent = TITLES[m];
   $('back').hidden = (m === 'home');
@@ -802,11 +838,11 @@ function addMark(type){
   if (!REC) return;
   if (!REC.origin) REC.origin = { lat:fix.lat, lon:fix.lon };
   const m = { lat:fix.lat, lon:fix.lon, t:Date.now(), type };
-  if (type === 'genstand') m.no = ++REC.objNo;
+  if (type === 'genstand'){ m.no = ++REC.objNo; m.mat = REC.nextMat || 'Træ'; REC.nextMat = null; renderRecMat(); }
   REC.marks.push(m);
   if (!REC.pts.length) REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) });
   buzz([60,50,60]); beep(880,.09,.2);
-  toast('Genstand ' + m.no + ' markeret');
+  toast('Genstand ' + m.no + ' markeret · ' + m.mat);
   drawRec();
   saveRecDraft();
 }
@@ -880,6 +916,11 @@ function renderDetail(){
       '<div class="small muted" style="margin-bottom:8px">Går du sporet nu, er sværhedsgraden <b>' + d.points +
       '</b> point — <b>' + d.grade + '</b>. Den stiger, jo længere sporet får lov at ligge.</div>' + diffBreakdown(d);
   }
+  const matObjs = objsOf(t);
+  $('dObjs').hidden = !matObjs.length;
+  $('dObjs').innerHTML = '<h2>Genstandenes materiale</h2>' + matObjs.map(m =>
+    '<label class="adj"><span class="nm">Genstand ' + m.no + '</span><select data-no="' + m.no + '" style="width:55%">' +
+    MAT.map(k => '<option' + (k === matOf(m) ? ' selected' : '') + '>' + k + '</option>').join('') + '</select></label>').join('');
   $('dLog').innerHTML = logHtml(t);
   $('dEditLog').onclick = ()=>openLogForm(t);
   const ch = courseHtml(t);
@@ -908,6 +949,10 @@ $('dDelete').onclick = ()=>confirmSheet('Slet "' + esc(CUR.name) + '"?','Slet',(
 }, true);
 $('dGpx').onclick = ()=>download(CUR.name.replace(/[^\w\-]+/g,'_') + '.gpx', toGPX(CUR), 'application/gpx+xml');
 $('dFollow').onclick = ()=>startFollow(CUR);
+$('dObjs').onchange = e => {
+  const m = objsOf(CUR).find(x => x.no === +e.target.dataset.no); if (!m) return;
+  m.mat = e.target.value; saveTracks(); renderDetail(); toast('Materiale gemt');
+};
 
 /* ========================= MANUEL GENNEMGANG ========================= */
 const PART = { 'Næsten hele (95 %)':95, 'Det meste (80 %)':80, 'Ca. halvdelen (50 %)':50, 'Kun lidt (25 %)':25 };
@@ -915,16 +960,20 @@ function localInput(ms){ return new Date(ms - new Date(ms).getTimezoneOffset()*6
 function manualRun(t){
   const total = t.marks.filter(m => m.type === 'genstand').length;
   const laid = t.laidEnd || t.created;
-  let part = null, found = null, feel = null;
+  let part = null, feel = null;
+  const got = new Set();
   sheet('<h3>Registrér gennemgang</h3>' +
     '<label class="fld"><span>Hvornår gik I sporet?</span><input type="datetime-local" id="_mwhen" value="' + localInput(Date.now()) + '"></label>' +
     '<div class="small muted" style="margin-bottom:7px">Hvor stor en del af sporet fulgte I?</div><div class="pick" id="_mpart"></div>' +
-    (total ? '<div class="small muted" style="margin:14px 0 7px">Hvor mange af ' + total + ' genstande fandt I?</div><div class="pick" id="_mfound"></div>' : '') +
+    (total ? '<div class="small muted" style="margin:14px 0 7px">Hvilke genstande fandt I? Tryk på dem, I fandt.</div><div class="pick" id="_mfound"></div>' : '') +
     '<div class="small muted" style="margin:14px 0 7px">Hvordan gik det for hunden?</div><div class="pick" id="_mfeel"></div>' +
     '<label class="fld" style="margin:14px 0 0"><span>Bemærkning (valgfri)</span><textarea id="_mnote"></textarea></label>' +
     '<div class="row" style="margin-top:6px"><button class="btn ghost" id="_mno">Fortryd</button><button class="btn primary" id="_mok" style="padding:16px">Gem</button></div>');
   const drawPart = ()=>pickRowGen('_mpart', Object.keys(PART), part, v => { part = v; drawPart(); });
-  const drawFound = ()=>pickRowGen('_mfound', Array.from({length:total+1}, (_,i)=>String(i)), found, v => { found = v; drawFound(); });
+  const drawFound = ()=>{
+    $('_mfound').innerHTML = objsOf(t).map(m => '<button type="button" data-no="' + m.no + '" aria-pressed="' + got.has(m.no) + '">Genstand ' + m.no + ' · ' + matOf(m) + '</button>').join('');
+    $('_mfound').onclick = e => { const b = e.target.closest('[data-no]'); if (!b) return; const n = +b.dataset.no; got.has(n) ? got.delete(n) : got.add(n); drawFound(); };
+  };
   const drawFeel = ()=>pickRowGen('_mfeel', FEEL, feel, v => { feel = v; drawFeel(); });
   drawPart(); if (total) drawFound(); drawFeel();
   $('_mno').onclick = closeSheet;
@@ -932,9 +981,8 @@ function manualRun(t){
     const when = new Date($('_mwhen').value).getTime();
     if (!when || when < laid - 60000 || when > Date.now() + 60000) return toast('Vælg et tidspunkt efter sporet blev lagt og før nu', true);
     if (!part) return toast('Vælg hvor stor en del I fulgte', true);
-    if (total && found == null) return toast('Vælg antal fundne genstande', true);
     const run = { t: when, manual: true, dur: 0, age: Math.max(0, when - laid), pct: PART[part],
-      max: null, avg: null, found: total ? +found : 0, total, wx: null,
+      max: null, avg: null, found: got.size, found_no: [...got], total, wx: null,
       feel: feel ? FEEL.indexOf(feel)+1 : null, note: $('_mnote').value.trim() };
     const before = t.runs || [];
     t.runs = before.concat(run).sort((a,b) => b.t - a.t).slice(0, 12);
@@ -955,7 +1003,7 @@ function buildFol(t){
   for (let i=1;i<T.length;i++) cum[i] = cum[i-1] + Math.hypot(T[i].x-T[i-1].x, T[i].y-T[i-1].y);
   return {
     track: t, o, T, cum, total: cum[cum.length-1] || 1,
-    marks: t.marks.map(m => ({ lat:m.lat, lon:m.lon, no:m.no, type:m.type, found:false })),
+    marks: t.marks.map(m => ({ lat:m.lat, lon:m.lon, no:m.no, type:m.type, mat:m.mat, found:false })),
     walk: [], phase:'start', t0: Date.now(), lastIdx: null,
     offCount: 0, alarm: false, lastBuzz: 0,
     maxDev: 0, sumDev: 0, nDev: 0, onDev: 0, found: 0,
@@ -1149,7 +1197,7 @@ function renderFollowUI(s){
 
 function renderChips(){
   const objs = FOL.marks.filter(m => m.type === 'genstand');
-  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no}${m.auto?' (auto)':''}</button>`).join('')
+  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no} · ${matOf(m)}${m.auto?' (auto)':''}</button>`).join('')
     || '<span class="chip">Ingen genstande på dette spor</span>';
   $('fFound').hidden = !(FOL.phase === 'run' && objs.some(m => !m.found));
 }
@@ -1200,7 +1248,7 @@ function confirmFinds(f, done){
     '<div class="row" style="margin-top:16px"><button class="btn ghost" id="_cno">Fortryd</button><button class="btn primary" id="_cok" style="padding:16px">Bekræft</button></div>');
   const draw = ()=>{
     $('_cf').innerHTML = list.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' +
-      (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + (x.m.auto ? ' (auto)' : '') + '</button>').join('');
+      (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + ' · ' + matOf(x.m) + (x.m.auto ? ' (auto)' : '') + '</button>').join('');
   };
   draw();
   $('_cf').onclick = e => { const b = e.target.closest('[data-i]'); if (b){ const x = list[+b.dataset.i]; x.found = !x.found; draw(); } };
@@ -1276,6 +1324,7 @@ function storeRun(f, end){
     avg: Math.round(f.sumDev/f.nDev*10)/10,
     found: f.found, total: f.total_objs, wx: f.wx || null,
     speed: speedStats(f.walk, f.T, f.o),
+    found_no: f.marks.filter(m => m.type === 'genstand' && m.found).map(m => m.no),
     path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
   };
   t.runs = t.runs || [];
@@ -1348,7 +1397,7 @@ function toGPX(t){
   const o = { lat:t.pts[0].lat, lon:t.pts[0].lon };
   const knaek = cornerMarks(t.pts.map(p => proj(p,o))).map(c => Object.assign({ type:'knaek' }, t.pts[c.i]));
   t.marks.filter(m => m.type === 'genstand').concat(knaek).forEach(m => {
-    g += `<wpt lat="${m.lat}" lon="${m.lon}"><name>${m.type==='genstand'?'Genstand '+m.no:'Knæk'}</name><time>${new Date(m.t).toISOString()}</time></wpt>\n`;
+    g += `<wpt lat="${m.lat}" lon="${m.lon}"><name>${m.type==='genstand'?'Genstand '+m.no+' ('+matOf(m)+')':'Knæk'}</name><time>${new Date(m.t).toISOString()}</time></wpt>\n`;
   });
   g += `<trk><name>${x(t.name)}</name><trkseg>\n`;
   t.pts.forEach(p => { g += `<trkpt lat="${p.lat}" lon="${p.lon}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
@@ -1581,7 +1630,7 @@ function courseEvents(t){
     let bi = 0, bd = Infinity;
     P.forEach((p,i)=>{ const d = Math.hypot(p.x-q.x, p.y-q.y); if (d < bd){ bd = d; bi = i; } });
     ev.push({ at: cum[bi], order: 1,
-      txt: '🎯 Genstand ' + m.no + ' – ' + D(cum[bi]) + ' inde i sporet' });
+      txt: '🎯 Genstand ' + m.no + ' (' + matOf(m).toLowerCase() + ') – ' + D(cum[bi]) + ' inde i sporet' });
   });
   ev.sort((a,b) => a.at - b.at || a.order - b.order);
   const end = P[P.length-1];
@@ -1904,7 +1953,9 @@ function difficultyRaw(a){
   if (a.soilM != null && a.soilM < 0.2){ soil = 4; add('Tør bund', soil, Math.round(a.soilM*100) + ' % jordfugt'); }
   const obj = Math.min(6, Math.max(0, (a.objs || 0)-2)*1.5);
   add('Genstande', obj, (a.objs || 0) + ' stk.');
-  const pts = Math.round(len + age + cor + gnd + wind + hum + tmp + soil + obj);
+  const mat = a.mat || 0;
+  add('Materiale', mat, a.matTxt || '');
+  const pts = Math.round(len + age + cor + gnd + wind + hum + tmp + soil + obj + mat);
   return { points: pts, grade: gradeOf(pts), parts: P.sort((x,y)=>y.v-x.v) };
 }
 function difficulty(t, run){
@@ -1914,7 +1965,9 @@ function difficulty(t, run){
     len: t.dist, ageMin: run ? Math.round((run.age||0)/60000) : Math.round((Date.now()-(t.laidEnd||t.created))/60000),
     corners: cornerCount(t), gdiff: gDiff((t.log||{}).ground), groundTxt: ((t.log||{}).ground||[]).join(', '),
     windMs: c.windMs, head: ws ? ws.head : null, hum: c.hum, temp: c.temp, soilM: c.soilM,
-    objs: t.marks.filter(m => m.type === 'genstand').length
+    objs: objsOf(t).length,
+    mat: objsOf(t).reduce((a,m) => a + MAT.indexOf(matOf(m)), 0) / (objsOf(t).length || 1),
+    matTxt: [...new Set(objsOf(t).map(matOf).filter(k => k !== 'Træ'))].join(', ').toLowerCase()
   });
 }
 function solvedPct(run){
@@ -2249,6 +2302,7 @@ function renderTrainer(w){
     s.reasons.map(r => '<li>' + esc(r) + '</li>').join('') +
     (SMETA.manual ? '<li>Du har selv justeret forslaget, så tallene ovenfor er dine, ikke trænerens.</li>' : '') + '</ul>';
 
+  $('tvMat').innerHTML = matStatsHtml();
   const recent = h.slice(-6).reverse();
   $('tvHist').innerHTML = '<h2>De seneste gennemgange</h2>' + (recent.length
     ? recent.map(x => '<div class="logrow"><div class="k">' + fmtDate(x.time) + '</div><div class="v">' +

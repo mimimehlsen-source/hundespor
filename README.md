@@ -19,6 +19,8 @@ vibrerer, når du kommer mere end 5 meter væk.
   tæller med i score og træner
 - **Fund og tempo** – fundne genstande markeres med en knap (eller kan registreres automatisk ved 12 sekunders ophold tæt på, med bekræftelse til sidst),
   og tempoet vises samlet og pr. ben
+- **Materialer** – hver genstand kan være træ, tekstil, læder, andet, plast eller metal, og
+  træneren viser, hvor ofte hvert materiale bliver fundet
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang
 - **Sværhedsgrad og score** – hvert spor får point efter længde, knæk, sporalder, bund,

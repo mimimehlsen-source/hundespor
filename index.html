@@ -167,6 +167,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
     <!-- ============ HJEM ============ -->
     <section class="screen on" id="s-home">
       <button class="btn" id="install" hidden style="border-color:var(--accent);color:var(--accent)">⬇&nbsp; Installér appen på hjemmeskærmen</button>
+      <div class="card" id="recDraftCard" hidden style="border-color:var(--warn)"></div>
       <div class="card" id="draftCard" hidden style="border-color:var(--warn)"></div>
       <div class="card" id="trainCard" hidden></div>
       <button class="btn primary" id="newTrack">＋&nbsp; Læg nyt spor</button>
@@ -685,11 +686,15 @@ $('gear').onclick = ()=>{ initAudio(); prevMode = MODE; go('set'); };
 $('back').onclick = ()=>{
   if (MODE === 'rec'){
     if (REC && REC.pts.length > 1) return askSave();
-    REC = null; return go('home');
+    dropRec(); return go('home');
   }
   if (MODE === 'follow'){ return confirmSheet('Afslut gennemgangen?', 'Afslut', finishFollow); }
   if (MODE === 'train') return go('home');
-  if (MODE === 'save') return LOG.editing ? (go('detail'), renderDetail()) : go('rec');
+  if (MODE === 'save'){
+    if (LOG.editing){ go('detail'); renderDetail(); return; }
+    if (REC && REC.ended){ REC = null; PLAN = null; go('home'); renderHomeAll(); return; }   /* kladden beholdes */
+    return go('rec');
+  }
   if (MODE === 'set'){ if (prevMode === 'detail' && CUR){ go('detail'); renderDetail(); } else go('home'); return; }
   go('home');
 };
@@ -751,6 +756,7 @@ let REC = null;
 const M1 = makeMap('map'), M2 = makeMap('map2'), M3 = makeMap('map3');
 
 $('newTrack').onclick = ()=>{
+  if (!keepOldRecDraft()) return;
   initAudio(); PLAN = null; $('recPlan').hidden = true;
   REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };
   go('rec'); drawRec(); tickRec();
@@ -766,6 +772,7 @@ function recFix(){
     if (d >= 2){ REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) }); REC.dist += d; }
   }
   drawRec();
+  saveRecDraft();
 }
 function drawRec(){
   if (!REC) return;
@@ -796,14 +803,15 @@ function addMark(type){
   buzz([60,50,60]); beep(880,.09,.2);
   toast(type === 'genstand' ? 'Genstand ' + m.no + ' markeret' : 'Knæk markeret');
   drawRec();
+  saveRecDraft();
 }
 $('mGenstand').onclick = ()=>addMark('genstand');
 $('mKnaek').onclick = ()=>addMark('knaek');
-$('recCancel').onclick = ()=>confirmSheet('Kassér sporet?','Kassér',()=>{ REC=null; clearInterval(recTimer); go('home'); }, true);
+$('recCancel').onclick = ()=>confirmSheet('Kassér sporet?','Kassér',()=>{ dropRec(); clearInterval(recTimer); go('home'); renderHomeAll(); }, true);
 $('recSave').onclick = askSave;
 
 function askSave(){
-  if (!REC || REC.pts.length < 2) return confirmSheet('Sporet er for kort til at gemme.','Kassér',()=>{ REC=null; go('home'); }, true);
+  if (!REC || REC.pts.length < 2) return confirmSheet('Sporet er for kort til at gemme.','Kassér',()=>{ dropRec(); go('home'); }, true);
   openLogForm(null);
 }
 
@@ -825,7 +833,7 @@ function renderHome(){
     }).join('');
 }
 function esc(s){ return String(s).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c])); }
-function renderHomeAll(){ renderHome(); try { renderDraftCard(); } catch(e){ $('draftCard').hidden = true; } try { renderTrainCard(); } catch(e){ $('trainCard').hidden = true; } }
+function renderHomeAll(){ renderHome(); try { renderRecDraftCard(); } catch(e){ $('recDraftCard').hidden = true; } try { renderDraftCard(); } catch(e){ $('draftCard').hidden = true; } try { renderTrainCard(); } catch(e){ $('trainCard').hidden = true; } }
 $('homeList').addEventListener('click', e => {
   const it = e.target.closest('[data-open]'); if (it) openTrack(it.dataset.open);
 });
@@ -1450,7 +1458,7 @@ const LOG = { editing:null, draft:null, wx:null };
 function openLogForm(track){
   LOG.editing = track || null;
   const src = track ? (track.log || {}) : {};
-  const d = new Date();
+  const d = new Date(!track && REC ? REC.t0 : Date.now());
   const def = 'Spor ' + d.toLocaleDateString('da-DK',{day:'numeric',month:'short'}) + ' ' + d.toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'});
   LOG.draft = {
     name: track ? track.name : def,
@@ -1463,7 +1471,8 @@ function openLogForm(track){
   go('save');
   renderLogForm();
   const first = track ? track.pts[0] : (REC && REC.pts[0]);
-  if (!LOG.wx && first) getWx(first);
+  const gammelt = !track && REC && REC.ended && Date.now() - REC.ended > 3600000;   /* vejret nu passer ikke */
+  if (!LOG.wx && first && !gammelt) getWx(first);
 }
 async function getWx(pt){
   if (!SET.wx){ $('lgWxBox').innerHTML = '<p class="small muted" style="margin:0">Automatisk vejr er slået fra i indstillingerne.</p>'; return; }
@@ -1535,19 +1544,65 @@ $('lgSave').onclick = ()=>{
     go('detail'); renderDetail(); renderHomeAll(); toast('Logbogen er gemt');
     return;
   }
-  const t = {
-    id: 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2,6),
-    name: LOG.draft.name, created: REC.t0, laidEnd: Date.now(),
-    pts: REC.pts, marks: REC.marks, dist: Math.round(REC.dist), log: log, runs: [],
-    plan: PLAN ? { len:PLAN.len, age:PLAN.age, corners:PLAN.corners, objs:PLAN.objs, ground:PLAN.ground } : null,
-    readyAt: PLAN ? Date.now() + PLAN.age*60000 : null
-  };
-  TRACKS.unshift(t); saveTracks();
+  const t = buildTrack(LOG.draft.name, log);
+  TRACKS.unshift(t);
+  if (!saveTracks()){ TRACKS.shift(); return; }
+  clearRecDraft();
   const wasPlan = PLAN; PLAN = null;
   REC = null; clearInterval(recTimer);
   toast(wasPlan ? 'Gemt – hvil sporet til kl. ' + new Date(t.readyAt).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'}) : 'Sporet er gemt i logbogen');
   renderHomeAll(); openTrack(t.id);
 };
+
+function buildTrack(name, log){
+  const end = REC.ended || Date.now();
+  return {
+    id: 'tr' + Date.now().toString(36) + Math.random().toString(36).slice(2,6),
+    name, created: REC.t0, laidEnd: end,
+    pts: REC.pts, marks: REC.marks, dist: Math.round(REC.dist), log, runs: [],
+    plan: PLAN ? { len:PLAN.len, age:PLAN.age, corners:PLAN.corners, objs:PLAN.objs, ground:PLAN.ground } : null,
+    readyAt: PLAN ? end + PLAN.age*60000 : null
+  };
+}
+
+/* ---------- Spor, der ikke nåede at blive gemt ---------- */
+const LS_R = 'hundespor.recdraft.v1';
+function saveRecDraft(){
+  if (!REC || REC.pts.length < 2) return;
+  try { localStorage.setItem(LS_R, JSON.stringify({ saved: Date.now(), rec: REC, plan: PLAN })); } catch(e){}
+}
+function clearRecDraft(){ try { localStorage.removeItem(LS_R); } catch(e){} }
+function dropRec(){ REC = null; clearRecDraft(); }
+function readRecDraft(){
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_R));
+    if (d && d.rec && d.rec.pts.length >= 2) return d;
+  } catch(e){}
+  return null;
+}
+function restoreRec(d){ REC = d.rec; delete REC.ended; PLAN = d.plan; }
+function keepOldRecDraft(){
+  const d = readRecDraft(); if (!d) return true;
+  restoreRec(d); REC.ended = d.saved;
+  TRACKS.unshift(buildTrack('Spor ' + fmtDate(REC.t0), {}));
+  REC = null; PLAN = null;
+  if (!saveTracks()){ TRACKS.shift(); return false; }
+  clearRecDraft(); toast('Det ikke-gemte spor er gemt');
+  return true;
+}
+function renderRecDraftCard(){
+  const el = $('recDraftCard'), d = readRecDraft();
+  el.hidden = !d;
+  if (!d) return;
+  el.innerHTML = '<h2>Spor ikke gemt</h2>' +
+    '<div style="font-weight:650">' + D(d.rec.dist) + ' · ' + genst(d.rec.marks.filter(m => m.type === 'genstand').length) + '</div>' +
+    '<div class="small muted" style="margin:2px 0 12px">Lagt ' + fmtDate(d.saved) + '</div>' +
+    '<button class="btn primary" id="rdSave" style="padding:14px;margin-bottom:8px">Gem sporet</button>' +
+    '<div class="row"><button class="btn sm" id="rdGo">Fortsæt</button><button class="btn sm ghost" id="rdDel">Kassér</button></div>';
+  $('rdSave').onclick = ()=>{ restoreRec(d); REC.ended = d.saved; openLogForm(null); };
+  $('rdGo').onclick = ()=>{ initAudio(); restoreRec(d); go('rec'); drawRec(); tickRec(); renderPlan(); };
+  $('rdDel').onclick = ()=>confirmSheet('Kassér sporet?','Kassér',()=>{ clearRecDraft(); renderHomeAll(); }, true);
+}
 
 /* ---------- Logbog på spor-siden ---------- */
 function logHtml(t){
@@ -2066,6 +2121,7 @@ function wxBlock(w, s){
 }
 $('tvSkip').onclick = ()=>{ SKIP++; newSuggestion(); renderTrainer(); toast('Nyt forslag'); };
 $('tvStart').onclick = ()=>{
+  if (!keepOldRecDraft()) return;
   PLAN = SUG;
   initAudio();
   REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };

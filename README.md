@@ -13,7 +13,7 @@ vibrerer, når du kommer mere end 5 meter væk.
   Vejret hentes automatisk fra [open-meteo.com](https://open-meteo.com), inkl. luftfugtighed,
   dugpunkt, nedbør og jordfugtighed
 - **Sporets forløb** – genereres automatisk ud fra sporets geometri
-- **Gemmer undervejs** – lukkes appen midt i en gennemgang, kan den gemmes, fortsættes eller
+- **Gemmer undervejs** – lukkes appen, mens et spor lægges eller midt i en gennemgang, kan den gemmes, fortsættes eller
   kasseres fra forsiden
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,
   fundne genstande, gemt for hver gennemgang

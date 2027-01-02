@@ -9,7 +9,7 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Læg spor** – GPS-optagelse med markering af genstande. Startpunktet sættes først, når GPS'en er
   præcis og har ligget roligt i 5 sekunder. Knæk findes automatisk
 - **Gå spor** – live afvigelse i meter, venstre/højre-korrektion, vibration ved afvigelse,
-  knap til at markere fundne genstande
+  knap til at markere fundne genstande. Kan startes midt på sporet; så tæller kun resten
 - **Logbog pr. spor** – sted, bund, vindretning og -styrke, vejr, temperatur, hund/fører og noter.
   Vejret hentes automatisk fra [open-meteo.com](https://open-meteo.com), inkl. luftfugtighed,
   dugpunkt, nedbør og jordfugtighed

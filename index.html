@@ -690,6 +690,7 @@ function renderRecMat(){
 /* Fundet eller ej pr. genstand. Ældre gennemgange gemte kun antallet, så dér
    kendes det kun, når alle eller ingen blev fundet. */
 function wasFound(run, m){
+  if (run.skip_no && run.skip_no.includes(m.no)) return null;
   if (run.found_no) return run.found_no.includes(m.no);
   return run.found === run.total ? true : run.found === 0 ? false : null;
 }
@@ -975,7 +976,7 @@ function renderDetail(){
   const runs = t.runs || [];
   $('dRuns').innerHTML = '<h2>Gennemgange</h2>' + (runs.length
     ? runs.map((r,i) => `<div class="item" data-run="${i}" style="padding:10px 0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0">
-        <div class="meta"><div class="nm" style="font-size:15px">Score ${runScore(t,r).score} · ${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>
+        <div class="meta"><div class="nm" style="font-size:15px">Score ${runScore(t,r).score} · ${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>${r.from?`<div class="sb">Startet ${D(r.from)} inde på sporet</div>`:''}
         <div class="sb">${r.feel?'<b style="color:var(--txt)">'+esc(feelTxt(r.feel))+'</b> · ':''}${fmtDate(r.t)} ${r.manual?' · registreret manuelt':' · max '+D(r.max)+' · snit '+D(r.avg)+' · '+fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div>
         ${r.note?`<div class="tiny muted" style="margin-top:3px">„${esc(r.note)}”</div>`:''}${speedHtml(r.speed)}</div>
         <button class="btn sm ghost" data-rate="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">${r.feel?'Ret':'Vurder'}</button>
@@ -1105,6 +1106,27 @@ function nearestOnTrack(px, py){
   return best;
 }
 
+function posOnTrack(n){ return FOL.cum[n.i] + n.t*Math.sqrt(n.L2); }
+/* Startes der længere fremme, tæller kun resten af sporet. Genstande før
+   startstedet er ikke missede, men kan stadig markeres som fundet. */
+function setFrom(at){
+  FOL.from = at > 15 ? Math.round(at) : 0;
+  markSkipped(FOL);
+}
+function markSkipped(f){
+  f.marks.forEach(m => {
+    const q = proj(m, f.o);
+    let bi = 0, bd = Infinity;
+    f.T.forEach((p,i)=>{ const d = Math.hypot(p.x-q.x, p.y-q.y); if (d < bd){ bd = d; bi = i; } });
+    m.skip = f.from > 0 && f.cum[bi] < f.from - 5;
+  });
+  countObjs(f);
+}
+function countObjs(f){
+  const o = f.marks.filter(m => m.type === 'genstand');
+  f.found = o.filter(m => m.found).length;
+  f.total_objs = o.filter(m => m.found || !m.skip).length;
+}
 function followFix(){
   if (!FOL) return;
   const me = proj(fix, FOL.o);
@@ -1114,11 +1136,14 @@ function followFix(){
     const d = distM(fix, FOL.track.pts[0]);
     const sp = FOL.T[0];
     if (fix.acc <= 20 && d <= Math.max(10, fix.acc)){
-      FOL.phase = 'run'; FOL.t0 = Date.now(); FOL.walk = [];
+      FOL.phase = 'run'; FOL.t0 = Date.now(); FOL.walk = []; FOL.from = 0;
       buzz([90,80,90]); beep(1046,.12,.25); beep(1318,.12,.2);
       toast('Sporet er i gang – god fornøjelse');
     } else {
-      renderFollowUI({ pre:true, d, dir: bearingTxt(sp.x-me.x, sp.y-me.y) });
+      const q = nearestOnTrack(me.x, me.y); FOL.lastIdx = null;
+      const at = q && fix.acc <= 20 && q.d <= Math.max(10, fix.acc) ? posOnTrack(q) : 0;
+      if (at > 0 && !FOL.hinted){ FOL.hinted = true; buzz([300,120,300]); beep(880,.15,.25); }
+      renderFollowUI({ pre:true, d, at, dir: bearingTxt(sp.x-me.x, sp.y-me.y) });
       drawFollow(me, null); return;
     }
   }
@@ -1126,6 +1151,7 @@ function followFix(){
   /* Fase 2: på sporet */
   const n = nearestOnTrack(me.x, me.y);
   if (!n) return;
+  if (FOL.from == null && n.d <= 15) setFrom(posOnTrack(n));   /* første gang på sporet efter Start herfra */
   const last = FOL.walk[FOL.walk.length-1];
   if (!last || distM(last, fix) >= 1.5) FOL.walk.push({ lat:fix.lat, lon:fix.lon, t:fix.t, i:n.i });
   const dev = n.d;
@@ -1156,7 +1182,7 @@ function followFix(){
   /* flytter man sig mere end 5 m, starter ventetiden forfra */
   if (fix.acc <= 20 && (!FOL.still || distM(FOL.still, fix) > 5)) FOL.still = { lat:fix.lat, lon:fix.lon, since:Date.now(), used:false };
 
-  const prog = Math.min(100, Math.round((FOL.cum[n.i] + n.t*Math.sqrt(n.L2)) / FOL.total * 100));
+  const prog = Math.min(100, Math.round(posOnTrack(n) / FOL.total * 100));
   renderFollowUI({ dev, side, bad, prog });
   drawFollow(me, { x:n.cx, y:n.cy });
   saveDraft();
@@ -1164,7 +1190,7 @@ function followFix(){
 
 /* ========================= UAFSLUTTET GENNEMGANG ========================= */
 const LS_F = 'hundespor.draft.v1';
-const DRAFT_KEYS = ['t0','walk','maxDev','sumDev','nDev','onDev','found','age','wx'];
+const DRAFT_KEYS = ['t0','walk','maxDev','sumDev','nDev','onDev','found','age','wx','from'];
 function saveDraft(){
   if (!FOL || FOL.phase !== 'run') return;
   const d = { id: FOL.track.id, saved: Date.now(), found_no: FOL.marks.filter(m => m.found).map(m => m.no), auto_no: FOL.marks.filter(m => m.auto).map(m => m.no) };
@@ -1184,6 +1210,7 @@ function restoreFol(d){
   DRAFT_KEYS.forEach(k => f[k] = d[k]);
   f.phase = 'run';
   f.marks.forEach(m => { m.found = d.found_no.includes(m.no); m.auto = (d.auto_no || []).includes(m.no); });
+  markSkipped(f);
   return f;
 }
 function renderDraftCard(){
@@ -1226,6 +1253,12 @@ function renderFollowUI(s){
   if (s.pre){
     box.className = 'dev pre';
     const p0 = devTxt(s.d); N.textContent = p0.n; U.textContent = p0.u;
+    if (s.at > 0){
+      N.textContent = devTxt(s.at).n; U.textContent = devTxt(s.at).u;
+      L.textContent = 'inde på sporet – ikke startet endnu';
+      SB.textContent = 'Tryk Start herfra for at begynde her, eller gå tilbage til start.';
+      return;
+    }
     L.textContent = 'Gå til sporets start · ' + s.dir;
     SB.textContent = fix && fix.acc > 20
       ? 'GPS\'en er ikke præcis nok endnu (±' + D(fix.acc) + '). Vent lidt, før I går.'
@@ -1246,12 +1279,12 @@ function renderFollowUI(s){
 
 function renderChips(){
   const objs = FOL.marks.filter(m => m.type === 'genstand');
-  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no} · ${matOf(m)}${m.auto?' (auto)':''}</button>`).join('')
+  $('fChips').innerHTML = objs.map(m => `<button type="button" class="chip${m.found?' found':''}" data-no="${m.no}" style="color:inherit;font-family:inherit">${m.found?'✔':'○'} Genstand ${m.no} · ${matOf(m)}${m.auto?' (auto)':''}${m.skip && !m.found?' · før start':''}</button>`).join('')
     || '<span class="chip">Ingen genstande på dette spor</span>';
-  $('fFound').hidden = !(FOL.phase === 'run' && objs.some(m => !m.found));
+  $('fFound').hidden = !(FOL.phase === 'run' && objs.some(m => !m.found && !m.skip));
 }
 function setFound(m, yes, auto){
-  m.found = yes; m.auto = yes && !!auto; FOL.found = FOL.marks.filter(x => x.found).length;
+  m.found = yes; m.auto = yes && !!auto; countObjs(FOL);
   if (yes){ buzz([70,70,70,70,260]); beep(1318,.1,.3); toast(auto ? 'Genstand ' + m.no + ' registreret – bekræft til sidst' : '✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')'); }
   renderChips(); saveDraft();
 }
@@ -1268,7 +1301,7 @@ function checkStill(){
 $('fFound').onclick = ()=>{
   if (FOL && FOL.still) FOL.still.used = true;
   if (!FOL) return;
-  const open = FOL.marks.filter(m => m.type === 'genstand' && !m.found);
+  const open = FOL.marks.filter(m => m.type === 'genstand' && !m.found && !m.skip);
   if (!open.length) return;
   if (fix) open.sort((a,b) => distM(fix,a) - distM(fix,b));
   setFound(open[0], true);
@@ -1297,14 +1330,14 @@ function confirmFinds(f, done){
     '<div class="row" style="margin-top:16px"><button class="btn ghost" id="_cno">Fortryd</button><button class="btn primary" id="_cok" style="padding:16px">Bekræft</button></div>');
   const draw = ()=>{
     $('_cf').innerHTML = list.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' +
-      (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + ' · ' + matOf(x.m) + (x.m.auto ? ' (auto)' : '') + '</button>').join('');
+      (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + ' · ' + matOf(x.m) + (x.m.auto ? ' (auto)' : '') + (x.m.skip && !x.found ? ' · før start' : '') + '</button>').join('');
   };
   draw();
   $('_cf').onclick = e => { const b = e.target.closest('[data-i]'); if (b){ const x = list[+b.dataset.i]; x.found = !x.found; draw(); } };
   $('_cno').onclick = closeSheet;
   $('_cok').onclick = ()=>{
     list.forEach(x => { x.m.found = x.found; x.m.auto = false; });
-    f.found = list.filter(x => x.found).length;
+    countObjs(f);
     closeSheet(); done();
   };
 }
@@ -1394,6 +1427,8 @@ function storeRun(f, end){
     avg: Math.round(f.sumDev/f.nDev*10)/10,
     found: f.found, total: f.total_objs, wx: f.wx || null,
     speed: speedStats(f.walk, f.T, f.o),
+    from: f.from || 0,
+    skip_no: f.marks.filter(m => m.type === 'genstand' && m.skip && !m.found).map(m => m.no),
     found_no: f.marks.filter(m => m.type === 'genstand' && m.found).map(m => m.no),
     path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
   };
@@ -1431,6 +1466,7 @@ function finishFollow(endedAt){
         <div class="stat"><b>${run.found}/${run.total}</b><span>genstande</span></div>
       </div>
       <p class="small muted" style="margin:0 0 14px">Gennemsnitlig afvigelse ${D(run.avg)} over ${fmtTime(dur)}. Sporet var ${ageTxt(run.age)}.${run.wx?' Vejr: '+((WMO[run.wx.code]||'')+', '+(run.wx.temp!=null?run.wx.temp+' °C':'')+(run.wx.wind!=null?', vind '+run.wx.wind+' m/s':'')):''}</p>
+      ${run.from?`<p class="small" style="margin:0 0 14px">I startede ${D(run.from)} inde på sporet, så score og genstande gælder kun resten.</p>`:''}
       ${run.speed?'<div style="margin-bottom:6px">'+speedHtml(run.speed)+'</div>':''}
       <hr class="sep" style="margin:14px 0 12px">
       <div style="font-size:15px;font-weight:650;margin-bottom:3px">Hvordan gik det for hunden?</div>
@@ -1923,6 +1959,7 @@ function logText(t){
         ', klaret ' + sc.solved + ' %) – ' + r.pct + '% på sporet' + (r.manual ? ' (registreret manuelt)' : ', max ' + D(r.max) + ', snit ' + D(r.avg)) +
         ', ' + r.found + '/' + r.total + ' genstande' + (r.manual ? '' : ', ' + fmtTime(r.dur)) + (r.age!=null?', sporet var '+ageTxt(r.age):''));
       if (sc.diff.parts.length) L.push('   sværhedspoint: ' + sc.diff.parts.map(x=>x.k+' +'+x.v).join(', '));
+      if (r.from) L.push('   startet ' + D(r.from) + ' inde på sporet');
       if (r.speed) L.push('   tempo: ' + spd(r.speed.all) + (r.speed.legs.length > 1 ? ' · ' + r.speed.legs.map((v,i)=>'ben ' + (i+1) + ' ' + (v==null?'–':spd(v))).join(', ') : ''));
       if (r.feel) L.push('   min vurdering: ' + feelTxt(r.feel) + (r.note ? ' – ' + r.note : ''));
       else if (r.note) L.push('   bemærkning: ' + r.note);
@@ -2029,16 +2066,28 @@ function difficultyRaw(a){
   const pts = Math.round(len + age + cor + gnd + wind + hum + tmp + soil + obj + mat);
   return { points: pts, grade: gradeOf(pts), parts: P.sort((x,y)=>y.v-x.v) };
 }
+/* den del af sporet, en gennemgang dækkede */
+function walkedPart(t, run){
+  const from = (run && run.from) || 0, skip = (run && run.skip_no) || [];
+  let corners = cornerCount(t);
+  if (from){
+    const o = t.pts[0], P = t.pts.map(p => proj(p, o)), cum = [0];
+    for (let i=1;i<P.length;i++) cum[i] = cum[i-1] + Math.hypot(P[i].x-P[i-1].x, P[i].y-P[i-1].y);
+    corners = cornerMarks(P).filter(c => cum[c.i] > from).length;
+  }
+  return { len: Math.max(0, t.dist - from), corners, objs: objsOf(t).filter(m => !skip.includes(m.no)) };
+}
 function difficulty(t, run){
+  const w = walkedPart(t, run);
   const c = conditions(t, run);
   const ws = windShare(t, c.windDeg);
   return difficultyRaw({
-    len: t.dist, ageMin: run ? Math.round((run.age||0)/60000) : Math.round((Date.now()-(t.laidEnd||t.created))/60000),
-    corners: cornerCount(t), gdiff: gDiff((t.log||{}).ground), groundTxt: ((t.log||{}).ground||[]).join(', '),
+    len: w.len, ageMin: run ? Math.round((run.age||0)/60000) : Math.round((Date.now()-(t.laidEnd||t.created))/60000),
+    corners: w.corners, gdiff: gDiff((t.log||{}).ground), groundTxt: ((t.log||{}).ground||[]).join(', '),
     windMs: c.windMs, head: ws ? ws.head : null, hum: c.hum, temp: c.temp, soilM: c.soilM,
-    objs: objsOf(t).length,
-    mat: objsOf(t).reduce((a,m) => a + MAT.indexOf(matOf(m)), 0) / (objsOf(t).length || 1),
-    matTxt: [...new Set(objsOf(t).map(matOf).filter(k => k !== 'Træ'))].join(', ').toLowerCase()
+    objs: w.objs.length,
+    mat: w.objs.reduce((a,m) => a + MAT.indexOf(matOf(m)), 0) / (w.objs.length || 1),
+    matTxt: [...new Set(w.objs.map(matOf).filter(k => k !== 'Træ'))].join(', ').toLowerCase()
   });
 }
 function solvedPct(run){
@@ -2124,8 +2173,8 @@ function cornerCount(t){
 function history(){
   const h = [];
   TRACKS.forEach(t => (t.runs || []).forEach(r => h.push({
-    r, t, time: r.t, len: t.dist, age: r.age == null ? 0 : Math.round(r.age/60000),
-    corners: cornerCount(t), objs: r.total, ground: (t.log && t.log.ground) || [],
+    r, t, time: r.t, len: walkedPart(t, r).len, age: r.age == null ? 0 : Math.round(r.age/60000),
+    corners: walkedPart(t, r).corners, objs: r.total, ground: (t.log && t.log.ground) || [],
     feel: r.feel || null, note: r.note || '', v: verdict(r)
   })));
   return h.sort((a,b) => a.time - b.time);

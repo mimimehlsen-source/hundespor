@@ -21,9 +21,9 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Fund og tempo** – en genstand registreres som fundet ved 10 sekunders ophold tæt på, fundene bekræftes til sidst og kan, ligesom runderinger, rettes eller tilføjes på en gemt gennemgang,
   og tempoet vises samlet og pr. ben
 - **Bip før knæk** – tre korte bip 10 meter før hvert knæk (afstanden kan indstilles)
-- **Rundering** – står føreren stille i 3 sekunder (kan indstilles), noteres et stop, som bekræftes til sidst som
-  rundering, distraktion eller ingen fejl. Sted, vindretning og tempo inden gemmes, og hver
-  rundering trækker 10 procentpoint fra
+- **Rundering** – står føreren stille i 3 sekunder (kan indstilles), noteres et stop, som bekræftes til
+  sidst som rundering, distraktion eller ingen fejl. Sted, vindretning og tempo inden gemmes.
+  Fradraget er 3 procentpoint op til 5 sekunder, 5 op til 10 sekunder og 10 derover
 - **Genstande bagefter** – genstande, der ikke blev markeret under lægningen, kan sættes ind på
   kortet, flyttes og fjernes
 - **Materialer** – hver genstand kan være træ, tekstil, læder, andet, plast eller metal, og

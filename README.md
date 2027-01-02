@@ -20,6 +20,9 @@ vibrerer, når du kommer mere end 5 meter væk.
   tæller med i score og træner
 - **Fund og tempo** – fundne genstande markeres med en knap (eller kan registreres automatisk ved 12 sekunders ophold tæt på, med bekræftelse til sidst),
   og tempoet vises samlet og pr. ben
+- **Rundering** – står føreren stille i 12 sekunder, noteres et stop, som bekræftes til sidst som
+  rundering, distraktion eller ingen fejl. Sted, vindretning og tempo inden gemmes, og hver
+  rundering trækker 10 procentpoint fra
 - **Materialer** – hver genstand kan være træ, tekstil, læder, andet, plast eller metal, og
   træneren viser, hvor ofte hvert materiale bliver fundet
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,

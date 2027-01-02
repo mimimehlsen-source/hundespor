@@ -6,7 +6,8 @@ vibrerer, når du kommer mere end 5 meter væk.
 
 ## Funktioner
 
-- **Læg spor** – GPS-optagelse med markering af genstande. Knæk findes automatisk
+- **Læg spor** – GPS-optagelse med markering af genstande. Startpunktet sættes først, når GPS'en er
+  præcis og har ligget roligt i 5 sekunder. Knæk findes automatisk
 - **Gå spor** – live afvigelse i meter, venstre/højre-korrektion, vibration ved afvigelse,
   knap til at markere fundne genstande
 - **Logbog pr. spor** – sted, bund, vindretning og -styrke, vejr, temperatur, hund/fører og noter.

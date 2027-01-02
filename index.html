@@ -182,6 +182,12 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
 
     <!-- ============ OPTAG ============ -->
     <section class="screen" id="s-rec">
+      <div class="card" id="recWait" style="border:2px solid var(--warn)" hidden>
+        <div style="font-size:19px;font-weight:700">Stå stille, hvor sporet skal starte</div>
+        <div class="small" id="rwTxt" style="margin-top:6px"></div>
+        <div style="height:8px;border-radius:4px;background:var(--line);margin-top:12px;overflow:hidden"><div id="rwBar" style="height:100%;width:0;background:var(--ok)"></div></div>
+        <button class="btn sm" id="rwForce" style="margin-top:14px" hidden>Start alligevel</button>
+      </div>
       <div class="card" id="recPlan" hidden></div>
       <div class="stats">
         <div class="stat"><b id="rDist">0</b><span id="rDistU">meter</span></div>
@@ -195,7 +201,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
           <button class="iconbtn" data-zoom="fit">⤢</button>
         </div>
       </div>
-      <div><div class="small muted" style="margin-bottom:6px">Materiale på næste genstand</div><div class="pick" id="recMat"></div></div>
+      <div id="recMatBox"><div class="small muted" style="margin-bottom:6px">Materiale på næste genstand</div><div class="pick" id="recMat"></div></div>
       <button class="btn" id="mGenstand" style="padding:26px;font-size:21px;border:2px solid var(--warn)">🎯 Genstand</button>
       <div class="row">
         <button class="btn ghost sm" id="recCancel" style="flex:1">Kassér</button>
@@ -768,6 +774,7 @@ let watchId = null, fix = null, gpsErrShown = false;
 function startGPS(){
   if (watchId != null) return;
   if (!navigator.geolocation){ setGps('Denne browser har ingen GPS', 'r'); return; }
+  fix = null;   /* en gammel position må ikke bruges */
   setGps('Finder GPS-signal…', '', true);
   watchId = navigator.geolocation.watchPosition(onFix, onGpsErr,
     { enableHighAccuracy:true, maximumAge:0, timeout:25000 });
@@ -801,23 +808,63 @@ $('newTrack').onclick = ()=>{
   if (!keepOldRecDraft()) return;
   initAudio(); PLAN = null; $('recPlan').hidden = true;
   REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };
-  go('rec'); drawRec(); tickRec();
+  resetSettle(); go('rec'); drawRec(); checkSettle(); tickRec();
 };
 function recFix(){
   if (!REC) return;
+  if (!REC.pts.length) return settleFix();
   if (fix.acc > 40) return;                        /* for upræcist til at optage */
-  if (!REC.origin) REC.origin = { lat:fix.lat, lon:fix.lon };
-  const last = REC.pts[REC.pts.length-1];
-  if (!last){ REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) }); }
-  else {
-    const d = distM(last, fix);
-    if (d >= 2){ REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) }); REC.dist += d; }
-  }
+  const d = distM(REC.pts[REC.pts.length-1], fix);
+  if (d >= 2){ REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) }); REC.dist += d; }
   drawRec();
   saveRecDraft();
 }
+/* Startpunktet sættes først, når GPS'en er præcis og har ligget roligt i 5 sekunder.
+   Lige efter appen åbnes, kan positionen ellers være langt ved siden af. */
+const SETTLE = { ms:5000, acc:12, move:3, force:20000 };
+let settle = { buf:[], t0:0 };
+function resetSettle(){ settle = { buf:[], t0:Date.now() }; }
+function settleFix(){
+  const b = settle.buf;
+  if (fix.acc > SETTLE.acc) b.length = 0;
+  else {
+    if (b.length && distM(b[0], fix) > SETTLE.move) b.length = 0;
+    b.push({ lat:fix.lat, lon:fix.lon, at:Date.now() });
+  }
+  drawRec();
+  checkSettle();
+}
+function checkSettle(){
+  if (MODE !== 'rec' || !REC || REC.pts.length) return;
+  const b = settle.buf, held = b.length ? Date.now() - b[0].at : 0;
+  if (held >= SETTLE.ms && b.length >= 3){
+    const avg = k => b.reduce((a,x) => a + x[k], 0) / b.length;
+    return beginRec({ lat:avg('lat'), lon:avg('lon') });
+  }
+  $('rwTxt').textContent = !fix ? 'Finder GPS-signal…'
+    : !b.length ? 'GPS\'en er ikke præcis nok endnu (±' + D(fix.acc) + '). Vent lidt.'
+    : 'Næsten klar. Bliv stående, til telefonen vibrerer.';
+  $('rwBar').style.width = Math.min(100, held / SETTLE.ms * 100) + '%';
+  $('rwForce').hidden = !(fix && Date.now() - settle.t0 >= SETTLE.force);
+}
+function beginRec(p){
+  REC.t0 = Date.now();
+  REC.origin = { lat:p.lat, lon:p.lon };
+  REC.pts.push({ lat:p.lat, lon:p.lon, t:fix.t, acc:Math.round(fix.acc) });
+  buzz([200,90,200]); beep(1046,.12,.25); beep(1318,.12,.2);
+  toast('Startpunktet er sat – gå bare');
+  drawRec();
+}
+$('rwForce').onclick = ()=>{
+  if (!REC || REC.pts.length || !fix) return;
+  if (fix.acc > 40) return toast('GPS\'en er for upræcis – gå ud under åben himmel', true);
+  beginRec(fix);
+};
 function drawRec(){
   if (!REC) return;
+  const wait = !REC.pts.length;
+  $('recWait').hidden = !wait;
+  ['recMatBox','mGenstand','recSave'].forEach(id => $(id).hidden = wait);
   $('rDist').textContent = distVal(REC.dist);
   $('rMarks').textContent = REC.marks.filter(m => m.type === 'genstand').length;
   if (PLAN) renderPlan();
@@ -832,16 +879,14 @@ function drawRec(){
 let recTimer = null;
 function tickRec(){
   clearInterval(recTimer);
-  recTimer = setInterval(()=>{ if (MODE === 'rec' && REC) $('rTime').textContent = fmtTime(Date.now()-REC.t0); }, 1000);
+  recTimer = setInterval(()=>{ if (MODE !== 'rec' || !REC) return; $('rTime').textContent = REC.pts.length ? fmtTime(Date.now()-REC.t0) : '0:00'; checkSettle(); }, 1000);
 }
 function addMark(type){
   if (!fix){ return toast('Venter på GPS-signal', true); }
-  if (!REC) return;
-  if (!REC.origin) REC.origin = { lat:fix.lat, lon:fix.lon };
+  if (!REC || !REC.pts.length) return;
   const m = { lat:fix.lat, lon:fix.lon, t:Date.now(), type };
   if (type === 'genstand'){ m.no = ++REC.objNo; m.mat = REC.nextMat || 'Træ'; REC.nextMat = null; renderRecMat(); }
   REC.marks.push(m);
-  if (!REC.pts.length) REC.pts.push({ lat:fix.lat, lon:fix.lon, t:fix.t, acc:Math.round(fix.acc) });
   buzz([60,50,60]); beep(880,.09,.2);
   toast('Genstand ' + m.no + ' markeret · ' + m.mat);
   drawRec();
@@ -1068,7 +1113,7 @@ function followFix(){
   if (FOL.phase === 'start'){
     const d = distM(fix, FOL.track.pts[0]);
     const sp = FOL.T[0];
-    if (d <= Math.max(10, fix.acc)){
+    if (fix.acc <= 20 && d <= Math.max(10, fix.acc)){
       FOL.phase = 'run'; FOL.t0 = Date.now(); FOL.walk = [];
       buzz([90,80,90]); beep(1046,.12,.25); beep(1318,.12,.2);
       toast('Sporet er i gang – god fornøjelse');
@@ -1182,7 +1227,9 @@ function renderFollowUI(s){
     box.className = 'dev pre';
     const p0 = devTxt(s.d); N.textContent = p0.n; U.textContent = p0.u;
     L.textContent = 'Gå til sporets start · ' + s.dir;
-    SB.textContent = 'Optagelsen er IKKE startet endnu. Står du ved sporet, så tryk Start herfra.';
+    SB.textContent = fix && fix.acc > 20
+      ? 'GPS\'en er ikke præcis nok endnu (±' + D(fix.acc) + '). Vent lidt, før I går.'
+      : 'Optagelsen er IKKE startet endnu. Står du ved sporet, så tryk Start herfra.';
     return;
   }
   const d = s.dev;
@@ -2353,7 +2400,7 @@ $('tvStart').onclick = ()=>{
   PLAN = SUG;
   initAudio();
   REC = { t0: Date.now(), pts: [], marks: [], dist: 0, origin: null, objNo: 0 };
-  go('rec'); drawRec(); tickRec(); renderPlan();
+  resetSettle(); go('rec'); drawRec(); checkSettle(); tickRec(); renderPlan();
 };
 
 /* ---- plan under optagelse ---- */

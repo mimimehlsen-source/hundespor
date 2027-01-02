@@ -18,11 +18,13 @@ vibrerer, når du kommer mere end 5 meter væk.
   kasseres fra forsiden
 - **Manuel registrering** – en gennemgang, der ikke blev optaget, kan indtastes bagefter og
   tæller med i score og træner
-- **Fund og tempo** – en genstand registreres som fundet ved 12 sekunders ophold tæt på, fundene bekræftes til sidst og kan, ligesom runderinger, rettes eller tilføjes på en gemt gennemgang,
+- **Fund og tempo** – en genstand registreres som fundet ved 10 sekunders ophold tæt på, fundene bekræftes til sidst og kan, ligesom runderinger, rettes eller tilføjes på en gemt gennemgang,
   og tempoet vises samlet og pr. ben
 - **Rundering** – står føreren stille i 3 sekunder (kan indstilles), noteres et stop, som bekræftes til sidst som
   rundering, distraktion eller ingen fejl. Sted, vindretning og tempo inden gemmes, og hver
   rundering trækker 10 procentpoint fra
+- **Genstande bagefter** – genstande, der ikke blev markeret under lægningen, kan sættes ind på
+  kortet, flyttes og fjernes
 - **Materialer** – hver genstand kan være træ, tekstil, læder, andet, plast eller metal, og
   træneren viser, hvor ofte hvert materiale bliver fundet
 - **Resultat og historik** – procent af tiden på sporet, største og gennemsnitlige afvigelse,

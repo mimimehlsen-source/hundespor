@@ -24,7 +24,7 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Bip før knæk** – tre korte bip 10 meter før hvert knæk (afstanden kan indstilles)
 - **Rundering** – står føreren stille i 3 sekunder (kan indstilles), noteres et stop, som bekræftes til
   sidst som rundering, distraktion eller ingen fejl. Sted, vindretning og tempo inden gemmes.
-  Fradraget er 3 procentpoint op til 5 sekunder, 5 op til 10 sekunder og 10 derover
+  Fradraget er 2 point op til 5 sekunder, 3 op til 10 sekunder og 5 derover, uanset sporets længde
 - **Genstande bagefter** – genstande, der ikke blev markeret under lægningen, kan sættes ind på
   kortet, flyttes og fjernes
 - **Materialer** – hver genstand kan være træ, tekstil, læder, andet, plast eller metal, og

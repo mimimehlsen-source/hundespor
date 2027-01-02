@@ -968,7 +968,7 @@ function renderDetail(){
         '<div class="stat"><b>' + sc.score + '</b><span>score</span></div>' +
         '<div class="stat"><b>' + sc.diff.points + '</b><span>sværhed</span></div>' +
         '<div class="stat"><b>' + sc.solved + '%</b><span>klaret</span></div>' +
-      '</div><div class="small muted">Sværhedsgrad: <b>' + sc.diff.grade + '</b> · score = ' + sc.diff.points + ' × ' + sc.solved + ' % klaret</div>' +
+      '</div><div class="small muted">Sværhedsgrad: <b>' + sc.diff.grade + '</b> · ' + scoreTxt(sc) + '</div>' +
       diffBreakdown(sc.diff);
   } else {
     const d = difficulty(t, null);
@@ -1570,16 +1570,16 @@ $('fCast').onclick = ()=>{
 };
 
 /* ---------- Rundering: visning og statistik ---------- */
-/* fradrag i procentpoint: op til 5 sek, op til 10 sek og derover */
-const CAST_SIZES = { Lille:3, Mellem:5, Stor:10 };
+/* fradrag i faste point, ens på korte og lange spor: op til 5 sek, op til 10 sek og derover */
+const CAST_SIZES = { Lille:2, Mellem:3, Stor:5 };
 function hasTime(c){ return c.sec >= 3; }
 function castSize(c){
   if (hasTime(c)) return c.sec <= 5 ? 'Lille' : c.sec <= 10 ? 'Mellem' : 'Stor';
   return CAST_SIZES[c.size] ? c.size : 'Mellem';
 }
 function castCost(c){ return CAST_SIZES[castSize(c)]; }
-function costTxt(c){ return castSize(c).toLowerCase() + ', −' + castCost(c) + ' %'; }
-function castTotal(r){ return Math.min(100, r.casts ? r.casts.reduce((a,c) => a + castCost(c), 0) : (r.castN || 0)*CAST_SIZES.Mellem); }
+function costTxt(c){ return castSize(c).toLowerCase() + ', −' + castCost(c) + ' point'; }
+function castTotal(r){ return r.casts ? r.casts.reduce((a,c) => a + castCost(c), 0) : (r.castN || 0)*CAST_SIZES.Mellem; }
 function castCount(r){ return r.casts ? r.casts.length : (r.castN || 0); }
 function rundTxt(n){ return n + (n === 1 ? ' rundering' : ' runderinger'); }
 function windRel(deg, c){
@@ -1619,7 +1619,7 @@ function castTxt(t, run, c){
 }
 function castsHtml(t, run){
   const n = castCount(run); if (!n) return '';
-  return '<div style="margin:8px 0"><div style="font-weight:650;color:var(--bad);font-size:14px">🔄 ' + rundTxt(n) + ' · −' + castTotal(run) + ' % klaret</div>' +
+  return '<div style="margin:8px 0"><div style="font-weight:650;color:var(--bad);font-size:14px">🔄 ' + rundTxt(n) + ' · −' + castTotal(run) + ' point</div>' +
     (run.casts || []).map((c,i) => '<div class="small" style="margin-top:5px"><b>' + (i+1) + '. ' + esc(c.kind) + '</b> <span class="muted">(' + costTxt(c) + ')</span><br><span class="muted">' + esc(castTxt(t, run, c)) + '</span></div>').join('') + '</div>';
 }
 function castStatsHtml(){
@@ -1694,7 +1694,7 @@ function castEditor(elId, t, run, items, title, shown){
       (vis.length ? '' : '<p class="small muted" style="margin:0 0 10px">Ingen registreret.</p>') +
       vis.map((y,i) => '<div style="margin-bottom:14px"><div class="small" style="margin-bottom:7px"><b>Stop ' + (i+1) + '</b> <span class="muted">' + esc(castTxt(t, run, y.x)) + (y.x.obj != null ? ' · tæt på genstand ' + y.x.obj : '') + (y.kind !== CAST_KINDS[2] ? ' · ' + costTxt(y.x) : '') + '</span></div><div class="pick">' +
         CAST_KINDS.map(k => '<button type="button" data-s="' + items.indexOf(y) + '" data-k="' + k + '" aria-pressed="' + (k === y.kind) + '">' + k + '</button>').join('') + '</div>' +
-        (!hasTime(y.x) && y.kind !== CAST_KINDS[2] ? '<div class="pick" style="margin-top:7px">' + Object.keys(CAST_SIZES).map(z => '<button type="button" data-s="' + items.indexOf(y) + '" data-z="' + z + '" aria-pressed="' + (z === castSize(y.x)) + '">' + z + ' −' + CAST_SIZES[z] + ' %</button>').join('') + '</div>' : '') +
+        (!hasTime(y.x) && y.kind !== CAST_KINDS[2] ? '<div class="pick" style="margin-top:7px">' + Object.keys(CAST_SIZES).map(z => '<button type="button" data-s="' + items.indexOf(y) + '" data-z="' + z + '" aria-pressed="' + (z === castSize(y.x)) + '">' + z + ' −' + CAST_SIZES[z] + '</button>').join('') + '</div>' : '') +
         '</div>').join('') +
       (adding ? '<div class="small muted" style="margin-bottom:7px">Hvor skete det?</div><div class="pick">' + places.map((q,i) => '<button type="button" data-p="' + i + '">' + q.txt + '</button>').join('') + '</div>'
               : '<button type="button" class="btn sm" data-add="1">＋ Tilføj rundering</button>');
@@ -1866,7 +1866,7 @@ function finishFollow(endedAt){
         <div class="stat"><b>${sc.diff.points}</b><span>sværhed</span></div>
         <div class="stat"><b>${sc.solved}%</b><span>klaret</span></div>
       </div>
-      <div class="small muted" style="margin:0 0 10px">Sværhedsgrad <b>${sc.diff.grade}</b> · score = sværhed × klaret.</div>
+      <div class="small muted" style="margin:0 0 10px">Sværhedsgrad <b>${sc.diff.grade}</b> · ${scoreTxt(sc)}</div>
       ${diffBreakdown(sc.diff)}
       <div class="stats" style="margin:12px 0">
         <div class="stat"><b>${run.pct}%</b><span>på sporet</span></div>
@@ -2377,7 +2377,7 @@ function logText(t){
         ', ' + r.found + '/' + r.total + ' genstande' + (r.manual ? '' : ', ' + fmtTime(r.dur)) + (r.age!=null?', sporet var '+ageTxt(r.age):''));
       if (sc.diff.parts.length) L.push('   sværhedspoint: ' + sc.diff.parts.map(x=>x.k+' +'+x.v).join(', '));
       if (r.from) L.push('   startet ' + D(r.from) + ' inde på sporet');
-      if (castCount(r)) L.push('   ' + rundTxt(castCount(r)) + ' (−' + castTotal(r) + ' % klaret)');
+      if (castCount(r)) L.push('   ' + rundTxt(castCount(r)) + ' (−' + castTotal(r) + ' point)');
       (r.casts || []).forEach((c,i) => L.push('     ' + (i+1) + '. ' + c.kind + ' (' + costTxt(c) + '): ' + castTxt(t, r, c)));
       if (r.speed) L.push('   tempo: ' + spd(r.speed.all) + (r.speed.legs.length > 1 ? ' · ' + r.speed.legs.map((v,i)=>'ben ' + (i+1) + ' ' + (v==null?'–':spd(v))).join(', ') : ''));
       if (r.feel) L.push('   min vurdering: ' + feelTxt(r.feel) + (r.note ? ' – ' + r.note : ''));
@@ -2513,15 +2513,16 @@ function difficulty(t, run){
 }
 function solvedPct(run){
   const objPct = run.total ? (run.found/run.total*100) : 100;
-  return Math.max(0, Math.min(100, Math.round(0.7*run.pct + 0.3*objPct) - castTotal(run)));
+  return Math.max(0, Math.min(100, Math.round(0.7*run.pct + 0.3*objPct)));
 }
 /* score for en gennemgang – beregnes på stedet, så gamle gennemgange også får en */
 function runScore(t, run){
   return memo('rs:' + t.id + ':' + run.t, ()=>{
-    const d = difficulty(t, run), sol = solvedPct(run);
-    return { diff: d, solved: sol, score: Math.round(d.points*sol/100) };
+    const d = difficulty(t, run), sol = solvedPct(run), cast = castTotal(run);
+    return { diff: d, solved: sol, cast, score: Math.max(0, Math.round(d.points*sol/100) - cast) };
   });
 }
+function scoreTxt(sc){ return 'score = ' + sc.diff.points + ' × ' + sc.solved + ' %' + (sc.cast ? ' − ' + sc.cast + ' for rundering' : ''); }
 function totalScore(){
   let sum = 0, best = null, n = 0;
   TRACKS.forEach(t => (t.runs||[]).forEach(r => {
@@ -2606,7 +2607,7 @@ function verdict(r){
   else                                     v = 'fejl';
   /* små runderinger trækker kun point; en stor eller flere mindre betyder, at sporet ikke er bestået */
   const cost = castTotal(r);
-  if (cost >= 30) v = 'fejl'; else if (cost >= 10 && v === 'ok') v = 'delvis';
+  if (cost >= 15) v = 'fejl'; else if (cost >= 5 && v === 'ok') v = 'delvis';
   /* "For svær" trækker bedømmelsen et trin ned, uanset hvad tallene siger */
   if (r.feel === 4) v = v === 'ok' ? 'delvis' : 'fejl';
   const M = { ok:{txt:'Bestået',c:'var(--ok)'}, delvis:{txt:'Delvist',c:'var(--warn)'}, fejl:{txt:'Ikke bestået',c:'var(--bad)'} };

@@ -333,6 +333,12 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
         <div class="sw"><div><div class="t">Markér fund automatisk</div><div class="d">Registrerer en genstand, når du står stille i 12 sekunder tæt på den. Du bekræfter fundene, når du afslutter. Knappen Genstand fundet virker stadig.</div></div><div class="toggle" id="tAuto" role="switch"></div></div>
       </div>
       <div class="card">
+        <h2>Rundering</h2>
+        <label class="fld" style="margin:0"><span id="vCastLbl"></span>
+          <input type="range" id="vCast" min="3" max="15" step="1"></label>
+        <p class="tiny muted" style="margin:8px 0 0">Et lavt tal fanger korte runderinger, men giver flere stop at bekræfte til sidst.</p>
+      </div>
+      <div class="card">
         <h2>Signal</h2>
         <div class="sw"><div><div class="t">Vibration</div><div class="d" id="vibSupport">—</div></div><div class="toggle" id="tVib" role="switch"></div></div>
         <div class="sw"><div><div class="t">Lyd</div><div class="d">Bip ved afvigelse og fund</div></div><div class="toggle" id="tSnd" role="switch"></div></div>
@@ -442,7 +448,7 @@ function trackLength(pts){
 /* ========================= DATA ========================= */
 const LS_T = 'hundespor.tracks.v1', LS_S = 'hundespor.settings.v1';
 const DEF = { thresh:5, radius:8, vib:true, snd:true, flash:true, accGate:true, wake:true, light:false, wx:true,
-  unit:'skridt', autoFind:false, findR:10, stepLen:0.75, tempo:'normal' };
+  unit:'skridt', autoFind:false, findR:10, castSec:3, stepLen:0.75, tempo:'normal' };
 let SET = Object.assign({}, DEF);
 let TRACKS = [];
 
@@ -796,7 +802,7 @@ function onFix(pos){
   const c = pos.coords;
   fix = { lat:c.latitude, lon:c.longitude, acc:c.accuracy || 99, t:pos.timestamp || Date.now(),
           heading: (c.heading != null && !isNaN(c.heading) && c.speed > .6) ? c.heading : null,
-          speed: c.speed || 0 };
+          speed: c.speed || 0, spd: c.speed != null && !isNaN(c.speed) ? c.speed : null };
   const a = Math.round(fix.acc);
   setGps('GPS ±' + D(fix.acc), a <= 10 ? 'g' : a <= 20 ? 'y' : 'r');
   if (MODE === 'rec') recFix();
@@ -1309,25 +1315,34 @@ const STILL_MS = 12000;
 
 /* ---------- Rundering: hunden søger rundt, mens føreren står stille ---------- */
 const CAST_MS = 12000, CAST_COST = 10, CAST_KINDS = ['Rundering','Distraheret','Ikke en fejl'];
-/* Står stille = alle målinger de sidste 12 sekunder ligger inden for 4 m. */
 function trackRest(now){
   const r = FOL.rest;
   if (r && distM(r, fix) > 5){
     /* uden GPS-målinger og langt væk bagefter: telefonen har sovet, ikke føreren stået stille */
-    if (!r.stop.manual && r.n < 3 && distM(r, fix) > 15) FOL.stops = FOL.stops.filter(x => x !== r.stop);
+    if (!r.stop.manual && r.silent && distM(r, fix) > 15) FOL.stops = FOL.stops.filter(x => x !== r.stop);
     else r.stop.sec = Math.round((Math.max(r.last, r.stop.since) - r.stop.since)/1000);
-    if (!r.stop.manual && r.stop.sec < 10) FOL.stops = FOL.stops.filter(x => x !== r.stop);   /* kun et kort ophold */
+    if (!r.stop.manual && r.stop.sec < SET.castSec - 1) FOL.stops = FOL.stops.filter(x => x !== r.stop);   /* kun et kort ophold */
     FOL.rest = null; FOL.recent = [];
-  } else if (r){ r.n++; if (distM(r, fix) <= 2.5) r.last = now; }
+  } else if (r){ r.silent = false; if (isStill(fix) && distM(r, fix) <= (fix.spd != null ? 4 : 2.5)) r.last = now; }
   const q = FOL.recent = FOL.recent || [];
-  q.push({ lat:fix.lat, lon:fix.lon, at:now, t:fix.t });
+  q.push({ lat:fix.lat, lon:fix.lon, at:now, t:fix.t, spd:fix.spd });
   while (q.length > 1 && q[1].at <= now - CAST_MS) q.shift();
 }
+/* telefonens egen hastighedsmåling er langt bedre end afstanden mellem to positioner */
+function isStill(x){ return x.spd == null || x.spd < 0.4; }
+/* Giver den måling, stoppet begyndte ved, eller null. Med hastighed fra telefonen er
+   få sekunder nok; uden den kræves mindst 6, og tier GPS'en helt, kræves der 12. */
 function restingSince(now){
-  const q = FOL.recent || [];
-  while (q.length > 1 && q[1].at <= now - CAST_MS) q.shift();
-  if (!q.length || q[0].at > now - CAST_MS) return null;
-  return q.every(x => distM(x, fix) <= 4) ? q.find(x => distM(x, fix) <= 2.5) : null;
+  const q = FOL.recent || []; if (!q.length) return null;
+  const win = len => { let i = q.length - 1; while (i >= 0 && q[i].at > now - len) i--; return i < 0 ? null : q.slice(i); };
+  if (now - q[q.length-1].at < 2500){
+    const ms = SET.castSec*1000 - 500;
+    const k = win(fix.spd != null ? ms : Math.max(6000, ms));
+    return k && k.length >= 3 && k.every(isStill) && k.every(x => distM(x, fix) <= (fix.spd != null ? 2 : 1.5)) ? k[0] : null;
+  }
+  const l = win(CAST_MS);
+  const f = l && l.every(x => distM(x, fix) <= 4) && l.find(x => distM(x, fix) <= 2.5);
+  return f ? Object.assign({ silent:true }, f) : null;
 }
 /* tempo langs sporet de sidste 20 sekunder før stoppet */
 function speedBefore(t){
@@ -1352,7 +1367,7 @@ function noteStop(manual, from){
             kind:CAST_KINDS[0], manual:false, obj: ob ? ob.no : null };
       FOL.stops.push(s);
     }
-    FOL.rest = { lat:fix.lat, lon:fix.lon, stop:s, n:(FOL.recent || []).length, last:now };
+    FOL.rest = { lat:fix.lat, lon:fix.lon, stop:s, last:now, silent:!!(from && from.silent) };
   }
   if (manual){ s.manual = true; s.kind = CAST_KINDS[0]; }
   s.sec = Math.round((now - s.since)/1000);
@@ -1412,7 +1427,7 @@ function castInfo(t, run, c){
 function castTxt(t, run, c){
   const q = castInfo(t, run, c), out = [];
   out.push(D(c.pos) + ' inde, ' + (q.corner ? 'ved knæk ' + q.corner : 'på ben ' + q.leg) + (c.dev > SET.thresh ? ', ' + D(c.dev) + ' ved siden af sporet' : ''));
-  if (c.sec >= 5) out.push('ca. ' + (c.sec < 90 ? c.sec + ' sek' : Math.round(c.sec/60) + ' min'));
+  if (c.sec >= 3) out.push('ca. ' + (c.sec < 90 ? c.sec + ' sek' : Math.round(c.sec/60) + ' min'));
   if (q.wind) out.push(q.wind + (q.after && q.after !== q.wind ? ' før knækket, ' + q.after + ' efter' : ''));
   if (c.v != null){
     const all = run.speed && run.speed.all;
@@ -1725,6 +1740,7 @@ function bindToggle(id, key, after){
 }
 function sliderToM(v){ return SET.unit === 'skridt' ? v*(SET.stepLen || 0.75) : v; }
 function threshLbl(){ return 'Vibrér når jeg er mere end ' + D(SET.thresh) + ' fra sporet'; }
+function castLbl(){ return 'Notér et stop, når jeg står stille i ' + SET.castSec + ' sekunder'; }
 function radLbl(){ return 'Automatisk fund: stå stille inden for ' + D(SET.findR) + ' af genstanden'; }
 function setupSliders(){
   const sk = SET.unit === 'skridt', L = SET.stepLen || 0.75;
@@ -1734,6 +1750,7 @@ function setupSliders(){
   else   { put(t, 2, 25, SET.thresh);   put(r, 3, 25, SET.findR); }
   $('vThreshLbl').textContent = threshLbl();
   $('vRadLbl').textContent = radLbl();
+  $('vCast').value = SET.castSec; $('vCastLbl').textContent = castLbl();
 }
 function refreshUnits(){
   setupSliders();
@@ -1754,6 +1771,7 @@ function initSettings(){
   $('dDistU').textContent = distUnit();
   setupSliders();
   $('vThresh').oninput = e => { SET.thresh = sliderToM(+e.target.value); $('vThreshLbl').textContent = threshLbl(); saveSet(); };
+  $('vCast').oninput  = e => { SET.castSec = +e.target.value; $('vCastLbl').textContent = castLbl(); saveSet(); };
   $('vRad').oninput   = e => { SET.findR = sliderToM(+e.target.value); $('vRadLbl').textContent = radLbl(); saveSet(); };
   bindToggle('tVib','vib', ()=>{ if (SET.vib) buzz([120]); });
   bindToggle('tSnd','snd', ()=>{ initAudio(); if (SET.snd) beep(880,.1,.2); });

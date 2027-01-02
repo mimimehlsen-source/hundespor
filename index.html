@@ -922,11 +922,10 @@ function renderHome(){
   el.innerHTML = '<h2 style="font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:6px 2px 8px">Logbog · mine spor</h2>' +
     TRACKS.map(t => {
       const objs = t.marks.filter(m => m.type === 'genstand').length;
-      const best = t.runs && t.runs.length ? Math.max(...t.runs.map(r => r.pct)) : null;
-      const pts = best != null ? Math.max(...t.runs.map(r => runScore(t, r).score)) : null;   /* bedste score, som på sporsiden */
+      const run = latestRun(t), pts = run ? runScore(t, run).score : null;
       return `<div class="item" data-open="${t.id}" style="margin-bottom:8px">
         <div class="meta"><div class="nm">${esc(t.name)}</div>
-        <div class="sb">${D(t.dist)} · ${objs} genstand${objs===1?'':'e'} · ${fmtDate(t.created)}${best!=null?' · bedste '+best+'%':''}${best!=null && latestRun(t).age!=null?' · gået '+(latestRun(t).age<90000?'straks':'efter '+fmtAge(latestRun(t).age)):''}${t.readyAt && t.readyAt>Date.now()?' · <b style="color:var(--warn)">klar om '+fmtAge(t.readyAt-Date.now())+'</b>':''}</div></div>
+        <div class="sb">${D(t.dist)} · ${objs} genstand${objs===1?'':'e'} · ${fmtDate(t.created)}${run ? ' · '+run.pct+' % på sporet' + (run.age != null ? ' · gået '+(run.age<90000?'straks':'efter '+fmtAge(run.age)) : '') : ''}${t.runs && t.runs.length > 1 ? ' · <b style="color:var(--warn)">vælg gennemgang</b>' : ''}${!run && t.readyAt && t.readyAt>Date.now()?' · <b style="color:var(--warn)">klar om '+fmtAge(t.readyAt-Date.now())+'</b>':''}</div></div>
         <div style="flex:0 0 auto;text-align:center;min-width:46px">${pts != null ? '<div style="font-size:20px;font-weight:750;line-height:1.1;color:var(--ok)">' + pts + '</div><div class="tiny muted">point</div>' : '<div class="tiny muted">ikke<br>gået</div>'}</div>
         <div class="arrow">›</div></div>`;
     }).join('');
@@ -962,17 +961,15 @@ function renderDetail(){
   M3.auto = true;
   M3.draw({ track, marks, walk, corridor: SET.thresh, bounds: bounds([track, marks, walk]) });
 
-  const rs = (t.runs || []).map(r => runScore(t, r));
-  if (rs.length){
-    const best = rs.reduce((a,b) => b.score > a.score ? b : a);
-    const last = rs[0];
+  if (lastRun){
+    const sc = runScore(t, lastRun);
     $('dScore').innerHTML = '<h2>Sværhedsgrad og score</h2>' +
       '<div class="stats" style="margin-bottom:10px">' +
-        '<div class="stat"><b>' + best.score + '</b><span>bedste score</span></div>' +
-        '<div class="stat"><b>' + last.diff.points + '</b><span>sværhed sidst</span></div>' +
-        '<div class="stat"><b>' + last.solved + '%</b><span>klaret sidst</span></div>' +
-      '</div><div class="small muted">Seneste gennemgang: <b>' + last.diff.grade + '</b></div>' +
-      diffBreakdown(last.diff);
+        '<div class="stat"><b>' + sc.score + '</b><span>score</span></div>' +
+        '<div class="stat"><b>' + sc.diff.points + '</b><span>sværhed</span></div>' +
+        '<div class="stat"><b>' + sc.solved + '%</b><span>klaret</span></div>' +
+      '</div><div class="small muted">Sværhedsgrad: <b>' + sc.diff.grade + '</b></div>' +
+      diffBreakdown(sc.diff);
   } else {
     const d = difficulty(t, null);
     $('dScore').innerHTML = '<h2>Sværhedsgrad</h2>' +
@@ -991,18 +988,30 @@ function renderDetail(){
   $('dCourse').innerHTML = ch; $('dCourse').hidden = !ch;
 
   const runs = t.runs || [];
-  $('dManual').innerHTML = '✎&nbsp; ' + (runs.some(r => r.manual) ? 'Ret manuel gennemgang' : 'Registrér gennemgang manuelt');
-  $('dRuns').innerHTML = '<h2>Gennemgange</h2>' + (runs.length
+  $('dFollow').hidden = runs.length > 0;
+  $('dManual').innerHTML = '✎&nbsp; ' + (runs.length ? 'Ret gennemgang' : 'Registrér gennemgang manuelt');
+  $('dManual').hidden = runs.length > 1;
+  $('dRuns').innerHTML = '<h2>Gennemgang</h2>' + (runs.length > 1 ? '<div class="note" style="margin-bottom:10px">Et spor kan kun gås én gang, men her ligger ' + runs.length + ' gennemgange. Tryk <b>Behold</b> ved den rigtige, så slettes resten.</div>' : '') + (runs.length
     ? runs.map((r,i) => `<div class="item" data-run="${i}" style="padding:10px 0;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0">
         <div class="meta"><div class="nm" style="font-size:15px">Score ${runScore(t,r).score} · ${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>${r.from?`<div class="sb">Startet ${D(r.from)} inde på sporet</div>`:''}
         <div class="sb">${r.feel?'<b style="color:var(--txt)">'+esc(feelTxt(r.feel))+'</b> · ':''}${fmtDate(r.t)} ${r.manual?' · registreret manuelt':' · max '+D(r.max)+' · snit '+D(r.avg)+' · '+fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div>
         ${r.note?`<div class="tiny muted" style="margin-top:3px">„${esc(r.note)}”</div>`:''}${castsHtml(t, r)}${speedHtml(r.speed)}</div>
         <button class="btn sm ghost" data-rate="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">Ret</button>
+        ${runs.length > 1 ? `<button class="btn sm" data-keep="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">Behold</button>` : ''}
         <div class="arrow">${showRun===i?'◉':'○'}</div></div>`).join('')
         + '<p class="tiny muted" style="margin:10px 0 0">Tryk på en gennemgang for at se ruten på kortet.</p>'
     : '<div class="empty" style="padding:14px 0">Sporet er ikke gået endnu.</div>');
 }
 $('dRuns').addEventListener('click', e => {
+  const kp = e.target.closest('[data-keep]');
+  if (kp){
+    const t = CUR, keep = t.runs[+kp.dataset.keep], n = t.runs.length - 1;
+    return confirmSheet('Behold kun gennemgangen fra ' + fmtDate(keep.t) + ' (score ' + runScore(t, keep).score + ')? ' + (n === 1 ? 'Den anden slettes.' : 'De andre ' + n + ' slettes.'), 'Behold', ()=>{
+      const before = t.runs; t.runs = [keep];
+      if (!saveTracks()){ t.runs = before; return; }
+      showRun = -1; renderDetail(); renderHomeAll(); toast('Gemt');
+    }, true);
+  }
   const rb = e.target.closest('[data-rate]');
   if (rb){ e.stopPropagation(); return rateRun(CUR, CUR.runs[+rb.dataset.rate], ()=>renderDetail()); }
   const r = e.target.closest('[data-run]'); if (!r) return;
@@ -1188,7 +1197,7 @@ function manualRun(t, run){
     toast((old ? 'Rettelsen er gemt' : 'Gennemgang registreret') + ' · score ' + runScore(t, run).score);
   };
 }
-$('dManual').onclick = ()=>manualRun(CUR);
+$('dManual').onclick = ()=>{ const r = latestRun(CUR); r ? rateRun(CUR, r, ()=>renderDetail()) : manualRun(CUR); };
 
 /* ========================= GÅ SPOR ========================= */
 let FOL = null, folTimer = null;
@@ -1208,9 +1217,22 @@ function buildFol(t){
     laid: (t.laidEnd || t.created), age: Date.now() - (t.laidEnd || t.created)
   };
 }
+function resumeDraft(d){
+  initAudio(); FOL = restoreFol(d);
+  FOL.t0 = Date.now() - (d.saved - d.t0);   /* pausen tæller ikke med i tiden */
+  openFollow();
+}
 function startFollow(t){
   initAudio();
+  if ((t.runs || []).length) return toast('Sporet er allerede gået', true);
   const old = readDraft();
+  if (old && old.id === t.id){
+    sheet('<h3>I er allerede i gang med sporet</h3><p class="small muted" style="margin:0 0 14px">Gennemgangen fra ' + fmtDate(old.saved) + ' er ikke afsluttet.</p>' +
+      '<button class="btn primary" id="_rgo" style="padding:16px;margin-bottom:8px">Fortsæt</button><button class="btn ghost" id="_rnew">Start forfra</button>');
+    $('_rgo').onclick = ()=>{ closeSheet(); resumeDraft(old); };
+    $('_rnew').onclick = ()=>confirmSheet('Start forfra? Det, der er optaget, slettes.', 'Start forfra', ()=>{ clearDraft(); startFollow(t); }, true);
+    return;
+  }
   if (old){   /* en uafsluttet gennemgang må ikke blive overskrevet */
     const f0 = restoreFol(old), save = ()=>{
       if (!storeRun(f0, old.saved)) return;
@@ -1388,11 +1410,7 @@ function renderDraftCard(){
     const f = restoreFol(d), save = ()=>{ FOL = f; finishFollow(d.saved); };
     needsConfirm(f) ? confirmFinds(f, save) : save();
   };
-  $('drGo').onclick = ()=>{
-    initAudio(); FOL = restoreFol(d);
-    FOL.t0 = Date.now() - (d.saved - d.t0);   /* pausen tæller ikke med i tiden */
-    openFollow();
-  };
+  $('drGo').onclick = ()=>resumeDraft(d);
   $('drDel').onclick = ()=>confirmSheet('Kassér gennemgangen?','Kassér',()=>{ clearDraft(); renderHomeAll(); }, true);
 }
 
@@ -2547,7 +2565,11 @@ function rateRun(t, run, after){
     '<div id="_rc"></div>' +
     '<label class="fld" style="margin:18px 0 0"><span>Bemærkning (valgfri)</span>' +
     '<textarea id="_fnote" placeholder="Fx overskød begge knæk, eller mistede sporet ved vejen">' + esc(run.note || '') + '</textarea></label>' +
-    '<div class="row" style="margin-top:12px"><button class="btn ghost" id="_fno">Fortryd</button><button class="btn primary" id="_fok" style="padding:16px">Gem</button></div>');
+    '<div class="row" style="margin-top:12px"><button class="btn ghost" id="_fno">Fortryd</button><button class="btn primary" id="_fok" style="padding:16px">Gem</button></div>' +
+    '<button class="btn ghost" id="_fdel" style="margin-top:8px;color:var(--bad)">Slet gennemgangen</button>');
+  $('_fdel').onclick = ()=>confirmSheet('Slet gennemgangen? Rute, tempo og runderinger forsvinder, og sporet står som ikke gået.','Slet',()=>{
+    t.runs.splice(t.runs.indexOf(run), 1); showRun = -1; saveTracks(); renderHomeAll(); if (after) after();
+  }, true);
   const draw = ()=>pickRowGen('_feel', FEEL, feel, v => { feel = v; draw(); });
   draw();
   const drawObjs = ()=>{ $('_rf').innerHTML = objs.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' + (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + ' · ' + matOf(x.m) + (!x.found && (run.skip_no || []).includes(x.m.no) ? ' · tæller ikke med' : '') + '</button>').join(''); };
@@ -2643,7 +2665,7 @@ function suggest(skip){
     if (base.age > 20){ base.age = Math.max(10, Math.round(base.age*0.6/5)*5); reasons.push('To gennemgange i træk gik skævt, så jeg sænker alderen fra ' + was + ' til ' + base.age + ' minutter. Alder er den sværeste variabel, og den er næsten altid den rigtige at skrue ned på først.'); }
     else if (base.len > 120){ const w = base.len; base.len = roundTo(base.len*0.7,25); reasons.push('To gennemgange i træk gik skævt, og alderen er allerede lav. Derfor forkorter jeg sporet fra ' + D(w) + ' til ' + D(base.len) + '.'); }
     else if (base.corners > 1){ base.corners--; reasons.push('To gennemgange i træk gik skævt. Jeg tager et knæk ud, så sporet bliver enklere at holde.'); }
-    else { reasons.push('To gennemgange i træk gik skævt, men sporet er allerede på det letteste niveau. Gentag det, og overvej om bund, vind eller vejr var problemet frem for sporet selv.'); }
+    else { reasons.push('To gennemgange i træk gik skævt, men sporet er allerede på det letteste niveau. Læg et tilsvarende spor, og overvej om bund, vind eller vejr var problemet frem for sporet selv.'); }
   } else if (fails === 1){
     changed = 'gentag';
     if (last.feel === 4) reasons.push('Du vurderede sidste spor som for svært for hunden. Uanset hvad tallene siger, er det grund nok til at blive på samme niveau en gang mere.');

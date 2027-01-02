@@ -17,7 +17,8 @@ vibrerer, når du kommer mere end 5 meter væk.
 - **Gemmer undervejs** – lukkes appen, mens et spor lægges eller midt i en gennemgang, kan den gemmes, fortsættes eller
   kasseres fra forsiden
 - **Manuel registrering** – en gennemgang, der ikke blev optaget, kan indtastes bagefter og
-  tæller med i score og træner (højst én pr. spor, som kan rettes)
+  tæller med i score og træner. Et spor kan kun gås én gang, så der er én
+  gennemgang pr. spor, som kan rettes
 - **Fund og tempo** – en genstand registreres som fundet ved 10 sekunders ophold tæt på, fundene bekræftes til sidst og kan, ligesom runderinger, rettes eller tilføjes på en gemt gennemgang,
   og tempoet vises samlet og pr. ben
 - **Bip før knæk** – tre korte bip 10 meter før hvert knæk (afstanden kan indstilles)

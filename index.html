@@ -269,7 +269,6 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
         <div class="sub" id="devSub"></div>
       </div>
       <button class="btn primary" id="fStart" hidden>▶&nbsp; Start herfra</button>
-      <button class="btn primary" id="fFound" hidden>🎯&nbsp; Genstand fundet</button>
       <button class="btn" id="fCast" style="border-color:var(--bad)" hidden>🔄&nbsp; Rundering</button>
       <div class="chips" id="fChips"></div>
       <div class="mapwrap"><canvas id="map2"></canvas>
@@ -327,10 +326,6 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
           <span id="vRadLbl"></span>
           <input type="range" id="vRad" min="3" max="25" step="1">
         </label>
-      </div>
-      <div class="card">
-        <h2>Genstande</h2>
-        <div class="sw"><div><div class="t">Markér fund automatisk</div><div class="d">Registrerer en genstand, når du står stille i 12 sekunder tæt på den. Du bekræfter fundene, når du afslutter. Knappen Genstand fundet virker stadig.</div></div><div class="toggle" id="tAuto" role="switch"></div></div>
       </div>
       <div class="card">
         <h2>Rundering</h2>
@@ -448,7 +443,7 @@ function trackLength(pts){
 /* ========================= DATA ========================= */
 const LS_T = 'hundespor.tracks.v1', LS_S = 'hundespor.settings.v1';
 const DEF = { thresh:5, radius:8, vib:true, snd:true, flash:true, accGate:true, wake:true, light:false, wx:true,
-  unit:'skridt', autoFind:false, findR:10, castSec:3, stepLen:0.75, tempo:'normal' };
+  unit:'skridt', findR:10, castSec:3, stepLen:0.75, tempo:'normal' };
 let SET = Object.assign({}, DEF);
 let TRACKS = [];
 
@@ -951,7 +946,7 @@ function renderDetail(){
   const marks = cornerMarks(track).concat(t.marks.filter(m => m.type === 'genstand').map(m => Object.assign(proj(m,o), { no:m.no, type:m.type })));
   const walk = (showRun >= 0 && t.runs[showRun] && t.runs[showRun].path)
              ? t.runs[showRun].path.map(p => proj({lat:p[0],lon:p[1]}, o)) : null;
-  if (showRun >= 0 && t.runs[showRun]) (t.runs[showRun].casts || []).forEach((c,i) => marks.push(Object.assign(proj(c,o), { no:i+1, type:'rund' })));
+  if (showRun >= 0 && t.runs[showRun]) (t.runs[showRun].casts || []).forEach((c,i) => c.lat != null && marks.push(Object.assign(proj(c,o), { no:i+1, type:'rund' })));
   M3.auto = true;
   M3.draw({ track, marks, walk, corridor: SET.thresh, bounds: bounds([track, marks, walk]) });
 
@@ -988,7 +983,7 @@ function renderDetail(){
         <div class="meta"><div class="nm" style="font-size:15px">Score ${runScore(t,r).score} · ${r.pct}% på sporet · ${r.found}/${r.total} genstande</div>${r.from?`<div class="sb">Startet ${D(r.from)} inde på sporet</div>`:''}
         <div class="sb">${r.feel?'<b style="color:var(--txt)">'+esc(feelTxt(r.feel))+'</b> · ':''}${fmtDate(r.t)} ${r.manual?' · registreret manuelt':' · max '+D(r.max)+' · snit '+D(r.avg)+' · '+fmtTime(r.dur)}${r.age!=null?' · spor '+ageTxt(r.age):''}${r.wx?' · '+(r.wx.temp!=null?Math.round(r.wx.temp)+'°C':'')+(r.wx.wind!=null?', vind '+Math.round(r.wx.wind)+' m/s'+(r.wx.windDeg!=null?' fra '+deg2c8(r.wx.windDeg):''):''):''}</div>
         ${r.note?`<div class="tiny muted" style="margin-top:3px">„${esc(r.note)}”</div>`:''}${castsHtml(t, r)}${speedHtml(r.speed)}</div>
-        <button class="btn sm ghost" data-rate="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">${r.feel?'Ret':'Vurder'}</button>
+        <button class="btn sm ghost" data-rate="${i}" style="flex:0 0 auto;padding:8px 11px;font-size:12.5px">Ret</button>
         <div class="arrow">${showRun===i?'◉':'○'}</div></div>`).join('')
         + '<p class="tiny muted" style="margin:10px 0 0">Tryk på en gennemgang for at se ruten på kortet.</p>'
     : '<div class="empty" style="padding:14px 0">Sporet er ikke gået endnu.</div>');
@@ -1022,7 +1017,7 @@ function manualRun(t){
     '<label class="fld"><span>Hvornår gik I sporet?</span><input type="datetime-local" id="_mwhen" value="' + localInput(Date.now()) + '"></label>' +
     '<div class="small muted" style="margin-bottom:7px">Hvor stor en del af sporet fulgte I?</div><div class="pick" id="_mpart"></div>' +
     (total ? '<div class="small muted" style="margin:14px 0 7px">Hvilke genstande fandt I? Tryk på dem, I fandt.</div><div class="pick" id="_mfound"></div>' : '') +
-    '<div class="small muted" style="margin:14px 0 7px">Hvor mange runderinger?</div><div class="pick" id="_mcast"></div>' +
+    '<div id="_mcast"></div>' +
     '<div class="small muted" style="margin:14px 0 7px">Hvordan gik det for hunden?</div><div class="pick" id="_mfeel"></div>' +
     '<label class="fld" style="margin:14px 0 0"><span>Bemærkning (valgfri)</span><textarea id="_mnote"></textarea></label>' +
     '<div class="row" style="margin-top:6px"><button class="btn ghost" id="_mno">Fortryd</button><button class="btn primary" id="_mok" style="padding:16px">Gem</button></div>');
@@ -1032,16 +1027,16 @@ function manualRun(t){
     $('_mfound').onclick = e => { const b = e.target.closest('[data-no]'); if (!b) return; const n = +b.dataset.no; got.has(n) ? got.delete(n) : got.add(n); drawFound(); };
   };
   const drawFeel = ()=>pickRowGen('_mfeel', FEEL, feel, v => { feel = v; drawFeel(); });
-  let castN = '0';
-  const drawCast = ()=>pickRowGen('_mcast', ['0','1','2','3','4','5'], castN, v => { castN = v || '0'; drawCast(); });
-  drawPart(); if (total) drawFound(); drawCast(); drawFeel();
+  const casts = [];
+  castEditor('_mcast', t, {}, casts, 'Runderinger');
+  drawPart(); if (total) drawFound(); drawFeel();
   $('_mno').onclick = closeSheet;
   $('_mok').onclick = ()=>{
     const when = new Date($('_mwhen').value).getTime();
     if (!when || when < laid - 60000 || when > Date.now() + 60000) return toast('Vælg et tidspunkt efter sporet blev lagt og før nu', true);
     if (!part) return toast('Vælg hvor stor en del I fulgte', true);
     const run = { t: when, manual: true, dur: 0, age: Math.max(0, when - laid), pct: PART[part],
-      max: null, avg: null, found: got.size, found_no: [...got], total, castN: +castN, wx: null,
+      max: null, avg: null, found: got.size, found_no: [...got], total, casts: castsOut(casts.map(y => Object.assign({}, y.x, { kind:y.kind }))), wx: null,
       feel: feel ? FEEL.indexOf(feel)+1 : null, note: $('_mnote').value.trim() };
     const before = t.runs || [];
     t.runs = before.concat(run).sort((a,b) => b.t - a.t).slice(0, 12);
@@ -1304,7 +1299,6 @@ function renderChips(){
   const nc = castList(FOL).length;
   $('fCast').hidden = FOL.phase !== 'run';
   $('fCast').innerHTML = '🔄&nbsp; Rundering' + (nc ? ' (' + nc + ')' : '');
-  $('fFound').hidden = !(FOL.phase === 'run' && objs.some(m => !m.found && !m.skip));
 }
 function setFound(m, yes, auto){
   m.found = yes; m.auto = yes && !!auto; countObjs(FOL);
@@ -1410,12 +1404,13 @@ function windRel(deg, c){
 }
 /* Føreren går op til en linelængde bag hunden, så et knæk kan ligge lidt forude. */
 function castInfo(t, run, c){
+  if (c.pos == null) return { corner:0, leg:0, wind:null, after:null };
   const o = t.pts[0], P = t.pts.map(p => proj(p,o)), cum = [0];
   for (let i=1;i<P.length;i++) cum[i] = cum[i-1] + Math.hypot(P[i].x-P[i-1].x, P[i].y-P[i-1].y);
   const L = trackLegs(P), co = conditions(t, run);
   const deg = l => bearDeg(P[l.b].x-P[l.a].x, P[l.b].y-P[l.a].y);
   let k = -1, best = Infinity;
-  for (let i=1;i<L.length;i++){
+  for (let i=1;i<L.length && !c.onLeg;i++){
     const ahead = cum[L[i].a] - c.pos;
     if (ahead <= 15 && ahead >= -10 && Math.abs(ahead) < best){ best = Math.abs(ahead); k = i; }
   }
@@ -1426,6 +1421,7 @@ function castInfo(t, run, c){
 }
 function castTxt(t, run, c){
   const q = castInfo(t, run, c), out = [];
+  if (c.pos == null) return 'sted ikke angivet';
   out.push(D(c.pos) + ' inde, ' + (q.corner ? 'ved knæk ' + q.corner : 'på ben ' + q.leg) + (c.dev > SET.thresh ? ', ' + D(c.dev) + ' ved siden af sporet' : ''));
   if (c.sec >= 3) out.push('ca. ' + (c.sec < 90 ? c.sec + ' sek' : Math.round(c.sec/60) + ' min'));
   if (q.wind) out.push(q.wind + (q.after && q.after !== q.wind ? ' før knækket, ' + q.after + ' efter' : ''));
@@ -1445,9 +1441,10 @@ function castStatsHtml(){
   TRACKS.forEach(t => (t.runs || []).forEach(r => {
     runs++; n += castCount(r);
     (r.casts || []).forEach(c => {
+      if (c.kind === CAST_KINDS[1]) dis++;
+      if (c.pos == null) return;
       const q = castInfo(t, r, c); det++;
       if (q.corner) knaek++;
-      if (c.kind === CAST_KINDS[1]) dis++;
       const w = q.wind ? q.wind.replace(/ fra .*/,'') : 'ukendt vind'; W[w] = (W[w] || 0) + 1;
       if (c.v != null && r.speed){ v += c.v; all += r.speed.all; vn++; }
     });
@@ -1455,7 +1452,7 @@ function castStatsHtml(){
   const row = (k,x) => '<div class="logrow"><div class="k">' + k + '</div><div class="v">' + x + '</div></div>';
   if (!n) return '<h2>Runderinger</h2><p class="small muted" style="margin:0">Ingen runderinger registreret endnu.</p>';
   return '<h2>Runderinger</h2>' + row('I alt', rundTxt(n) + ' på ' + runs + (runs === 1 ? ' gennemgang' : ' gennemgange')) +
-    (det ? row('Ved knæk', knaek + ' af ' + det) + row('Distraheret', dis + ' af ' + det) +
+    (det ? row('Ved knæk', knaek + ' af ' + det) + row('Distraheret', dis + ' af ' + n) +
       row('Vind inden', Object.keys(W).sort((a,b) => W[b]-W[a]).map(k => k + ' ' + W[k]).join(', ')) : '') +
     (vn ? row('Tempo inden', spd(v/vn)) + row('Turenes snit', spd(all/vn)) : '') +
     '<p class="tiny muted" style="margin:8px 0 0">Der skal en del ture til, før mønstret er sikkert.</p>';
@@ -1463,21 +1460,13 @@ function castStatsHtml(){
 
 function checkStill(){
   const a = FOL.still;
-  if (!SET.autoFind || !a || a.used || Date.now() - a.since < STILL_MS) return;
+  if (!a || a.used || Date.now() - a.since < STILL_MS) return;
   const near = FOL.marks.filter(m => m.type === 'genstand' && !m.found && distM(fix, m) <= SET.findR)
     .sort((x,y) => distM(fix,x) - distM(fix,y))[0];
   if (!near) return;
   a.used = true;   /* højst ét fund pr. ophold */
   setFound(near, true, true);
 }
-$('fFound').onclick = ()=>{
-  if (FOL && FOL.still) FOL.still.used = true;
-  if (!FOL) return;
-  const open = FOL.marks.filter(m => m.type === 'genstand' && !m.found && !m.skip);
-  if (!open.length) return;
-  if (fix) open.sort((a,b) => distM(fix,a) - distM(fix,b));
-  setFound(open[0], true);
-};
 $('fChips').onclick = e => {
   const b = e.target.closest('[data-no]'); if (!b || !FOL || FOL.phase !== 'run') return;
   const m = FOL.marks.find(x => x.type === 'genstand' && x.no === +b.dataset.no);
@@ -1494,33 +1483,76 @@ function drawFollow(me, near){
             bounds: bounds([T, marks, [me]]) });
 }
 
+/* steder på sporet, en rundering kan sættes ind */
+function castPlaces(t){
+  const o = t.pts[0], P = t.pts.map(p => proj(p,o)), cum = [0], out = [];
+  for (let i=1;i<P.length;i++) cum[i] = cum[i-1] + Math.hypot(P[i].x-P[i-1].x, P[i].y-P[i-1].y);
+  const at = (i, more) => Object.assign({ pos:Math.round(cum[i]), lat:t.pts[i].lat, lon:t.pts[i].lon }, more);
+  trackLegs(P).forEach((l,k) => {
+    if (k) out.push({ txt:'Ved knæk ' + k, c:at(l.a) });
+    const mid = (cum[l.a] + cum[l.b])/2; let i = l.a;
+    while (i < l.b && cum[i] < mid) i++;
+    out.push({ txt:'Ben ' + (k+1), c:at(i, { onLeg:true }) });
+  });
+  out.push({ txt:'Husker ikke hvor', c:{ pos:null, lat:null, lon:null } });
+  return out;
+}
+/* Liste over stop, som kan rettes og udvides. items: [{ x:stop, kind }] */
+function castEditor(elId, t, run, items, title, shown){
+  let adding = false; const places = castPlaces(t);
+  const draw = ()=>{
+    const vis = items.filter(y => !shown || shown(y.x));
+    $(elId).innerHTML = '<h3 style="margin:20px 0 10px">' + title + '</h3>' +
+      (vis.length ? '' : '<p class="small muted" style="margin:0 0 10px">Ingen registreret.</p>') +
+      vis.map((y,i) => '<div style="margin-bottom:14px"><div class="small" style="margin-bottom:7px"><b>Stop ' + (i+1) + '</b> <span class="muted">' + esc(castTxt(t, run, y.x)) + (y.x.obj != null ? ' · tæt på genstand ' + y.x.obj : '') + '</span></div><div class="pick">' +
+        CAST_KINDS.map(k => '<button type="button" data-s="' + items.indexOf(y) + '" data-k="' + k + '" aria-pressed="' + (k === y.kind) + '">' + k + '</button>').join('') + '</div></div>').join('') +
+      (adding ? '<div class="small muted" style="margin-bottom:7px">Hvor skete det?</div><div class="pick">' + places.map((q,i) => '<button type="button" data-p="' + i + '">' + q.txt + '</button>').join('') + '</div>'
+              : '<button type="button" class="btn sm" data-add="1">＋ Tilføj rundering</button>');
+  };
+  draw();
+  $(elId).onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.s){ items[+b.dataset.s].kind = b.dataset.k; }
+    else if (b.dataset.add){ adding = true; }
+    else if (b.dataset.p){
+      adding = false;
+      items.push({ kind:CAST_KINDS[0], x:Object.assign({ dev:0, sec:0, v:null, since:0, manual:true, obj:null }, places[+b.dataset.p].c) });
+    }
+    draw();
+  };
+  return draw;
+}
+/* stoppene, som de gemmes på gennemgangen: kun fejl, i rækkefølge langs sporet */
+function castsOut(stops){
+  return stops.filter(c => c.kind !== CAST_KINDS[2])
+    .sort((a,b) => (a.pos == null ? 1e9 : a.pos) - (b.pos == null ? 1e9 : b.pos))
+    .map(c => { const o = { pos:c.pos, dev:c.dev, sec:c.sec, v:c.v, lat:c.lat, lon:c.lon, kind:c.kind }; if (c.onLeg) o.onLeg = true; return o; });
+}
 function needsConfirm(f){
   if (f.phase !== 'run') return false;
-  return (f.total_objs > 0 && (SET.autoFind || f.marks.some(m => m.auto))) || f.stops.some(x => stopShown(f, x));
+  return f.marks.some(m => m.type === 'genstand') || f.stops.some(x => stopShown(f, x));
 }
 function confirmFinds(f, done){
   const list = f.marks.filter(m => m.type === 'genstand').map(m => ({ m, found: m.found }));
   const stops = f.stops.map(x => ({ x, kind: x.kind }));
   const isFound = m => { const y = list.find(z => z.m === m); return !!(y && y.found); };
   const fake = { wx:f.wx, speed:speedStats(f.walk, f.T, f.o) };
-  sheet((list.length ? '<h3>Hvilke genstande fandt I?</h3><p class="small muted" style="margin:-6px 0 12px">Tryk for at rette.</p><div class="pick" id="_cf"></div>' : '') +
+  sheet((list.length ? '<h3>Hvilke genstande fandt I?</h3><p class="small muted" style="margin:-6px 0 12px">Tryk på dem, I fandt. Dem, appen selv har registreret, er markeret på forhånd.</p><div class="pick" id="_cf"></div>' : '') +
     '<div id="_cs"></div>' +
     '<div class="row" style="margin-top:16px"><button class="btn ghost" id="_cno">Fortryd</button><button class="btn primary" id="_cok" style="padding:16px">Bekræft</button></div>');
+  const drawStops = castEditor('_cs', f.track, fake, stops, 'Stop og runderinger', x => stopShown(f, x, isFound));
   const draw = ()=>{
-    if (list.length) $('_cf').innerHTML = list.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' +
+    $('_cf').innerHTML = list.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' +
       (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + ' · ' + matOf(x.m) + (x.m.auto ? ' (auto)' : '') + (x.m.skip && !x.found ? ' · før start' : '') + '</button>').join('');
-    const vis = stops.filter(y => stopShown(f, y.x, isFound));
-    $('_cs').innerHTML = vis.length ? '<h3 style="margin-top:' + (list.length ? 20 : 0) + 'px">Hvad skete der, da du stod stille?</h3>' +
-      vis.map((y,i) => '<div style="margin-bottom:14px"><div class="small" style="margin-bottom:7px"><b>Stop ' + (i+1) + '</b> <span class="muted">' + esc(castTxt(f.track, fake, y.x)) + '</span></div><div class="pick">' +
-        CAST_KINDS.map(k => '<button type="button" data-s="' + stops.indexOf(y) + '" data-k="' + k + '" aria-pressed="' + (k === y.kind) + '">' + k + '</button>').join('') + '</div></div>').join('') : '';
   };
-  draw();
-  if (list.length) $('_cf').onclick = e => { const b = e.target.closest('[data-i]'); if (b){ const x = list[+b.dataset.i]; x.found = !x.found; draw(); } };
-  $('_cs').onclick = e => { const b = e.target.closest('[data-s]'); if (b){ stops[+b.dataset.s].kind = b.dataset.k; draw(); } };
+  if (list.length){
+    draw();
+    $('_cf').onclick = e => { const b = e.target.closest('[data-i]'); if (b){ const x = list[+b.dataset.i]; x.found = !x.found; draw(); drawStops(); } };
+  }
   $('_cno').onclick = closeSheet;
   $('_cok').onclick = ()=>{
     list.forEach(x => { x.m.found = x.found; x.m.auto = false; });
-    stops.forEach(y => { y.x.kind = y.kind; });
+    f.stops = stops.map(y => Object.assign(y.x, { kind:y.kind }));
     countObjs(f);
     closeSheet(); done();
   };
@@ -1612,7 +1644,7 @@ function storeRun(f, end){
     found: f.found, total: f.total_objs, wx: f.wx || null,
     speed: speedStats(f.walk, f.T, f.o),
     from: f.from || 0,
-    casts: castList(f).map(c => ({ pos:c.pos, dev:c.dev, sec:c.sec, v:c.v, lat:c.lat, lon:c.lon, kind:c.kind })),
+    casts: castsOut(castList(f)),
     skip_no: f.marks.filter(m => m.type === 'genstand' && m.skip && !m.found).map(m => m.no),
     found_no: f.marks.filter(m => m.type === 'genstand' && m.found).map(m => m.no),
     path: f.walk.map(p => [ +p.lat.toFixed(6), +p.lon.toFixed(6) ])
@@ -1741,7 +1773,7 @@ function bindToggle(id, key, after){
 function sliderToM(v){ return SET.unit === 'skridt' ? v*(SET.stepLen || 0.75) : v; }
 function threshLbl(){ return 'Vibrér når jeg er mere end ' + D(SET.thresh) + ' fra sporet'; }
 function castLbl(){ return 'Notér et stop, når jeg står stille i ' + SET.castSec + ' sekunder'; }
-function radLbl(){ return 'Automatisk fund: stå stille inden for ' + D(SET.findR) + ' af genstanden'; }
+function radLbl(){ return 'Genstand registreres som fundet, når jeg står stille i 12 sekunder inden for ' + D(SET.findR); }
 function setupSliders(){
   const sk = SET.unit === 'skridt', L = SET.stepLen || 0.75;
   const t = $('vThresh'), r = $('vRad');
@@ -1790,7 +1822,6 @@ function initSettings(){
   tu.onclick = ()=>{ SET.unit = SET.unit === 'skridt' ? 'm' : 'skridt'; SET.unitSet = true; saveSet(); paintU(); refreshUnits(); };
   paintU();
   bindToggle('tWx','wx');
-  bindToggle('tAuto','autoFind');
   bindToggle('tTheme','light', applyTheme);
   $('vibSupport').textContent = canVib ? 'Understøttes på denne telefon' : 'Understøttes ikke i browseren her – brug lyd i stedet';
   if (!canVib) $('tVib').style.opacity = '.45';
@@ -2323,22 +2354,43 @@ const FEEL = ['Let for hunden','Tilpas','Svær, men klarede den','For svær'];
 function feelTxt(f){ return f ? FEEL[f-1] : null; }
 
 function rateRun(t, run, after){
-  sheet('<h3>Hvordan gik det for hunden?</h3>' +
-    '<p class="small muted" style="margin:-6px 0 12px">Din vurdering tæller med, når træneren planlægger næste spor.</p>' +
-    '<div class="pick" id="_feel"></div>' +
-    '<label class="fld" style="margin:14px 0 0"><span>Bemærkning (valgfri)</span>' +
+  const objs = objsOf(t).map(m => ({ m, found: wasFound(run, m) === true }));
+  const stops = (run.casts || Array.from({ length: run.castN || 0 }, () => ({ pos:null, dev:0, sec:0, v:null, lat:null, lon:null, kind:CAST_KINDS[0] })))
+    .map(c => ({ x:Object.assign({}, c), kind:c.kind }));
+  let feel = feelTxt(run.feel), touched = false;
+  sheet('<h3>Ret gennemgangen</h3>' +
+    '<div class="small muted" style="margin-bottom:7px">Hvordan gik det for hunden?</div><div class="pick" id="_feel"></div>' +
+    (objs.length ? '<h3 style="margin:20px 0 10px">Hvilke genstande fandt I?</h3><div class="pick" id="_rf"></div>' : '') +
+    '<div id="_rc"></div>' +
+    '<label class="fld" style="margin:18px 0 0"><span>Bemærkning (valgfri)</span>' +
     '<textarea id="_fnote" placeholder="Fx overskød begge knæk, eller mistede sporet ved vejen">' + esc(run.note || '') + '</textarea></label>' +
-    '<button class="btn primary" id="_fok" style="margin-top:12px">Gem</button>' +
+    '<div class="row" style="margin-top:12px"><button class="btn ghost" id="_fno">Fortryd</button><button class="btn primary" id="_fok" style="padding:16px">Gem</button></div>' +
     (run.manual ? '<button class="btn ghost" id="_fdel" style="margin-top:8px;color:var(--bad)">Slet denne registrering</button>' : ''));
   if (run.manual) $('_fdel').onclick = ()=>confirmSheet('Slet registreringen?','Slet',()=>{
     t.runs.splice(t.runs.indexOf(run), 1); showRun = -1; saveTracks(); renderHomeAll(); if (after) after();
   }, true);
-  const draw = ()=>pickRowGen('_feel', FEEL, feelTxt(run.feel), v => { run.feel = FEEL.indexOf(v)+1; draw(); });
+  const draw = ()=>pickRowGen('_feel', FEEL, feel, v => { feel = v; draw(); });
   draw();
+  const drawObjs = ()=>{ $('_rf').innerHTML = objs.map((x,i) => '<button type="button" data-i="' + i + '" aria-pressed="' + x.found + '">' + (x.found ? '✔' : '○') + ' Genstand ' + x.m.no + ' · ' + matOf(x.m) + '</button>').join(''); };
+  if (objs.length){
+    drawObjs();
+    $('_rf').onclick = e => { const b = e.target.closest('[data-i]'); if (b){ const x = objs[+b.dataset.i]; x.found = !x.found; touched = true; drawObjs(); } };
+  }
+  castEditor('_rc', t, run, stops, 'Runderinger');
+  $('_fno').onclick = closeSheet;
   $('_fok').onclick = ()=>{
+    const old = JSON.stringify(run);
+    run.feel = feel ? FEEL.indexOf(feel)+1 : null;
     run.note = $('_fnote').value.trim();
-    saveTracks(); closeSheet();
-    toast(run.feel ? 'Vurdering gemt' : 'Gemt');
+    if (touched){   /* ældre gennemgange ved kun hvor mange, ikke hvilke */
+      run.found_no = objs.filter(x => x.found).map(x => x.m.no);
+      run.skip_no = (run.skip_no || []).filter(n => !run.found_no.includes(n));
+      run.found = run.found_no.length; run.total = objs.length - run.skip_no.length;
+    }
+    run.casts = castsOut(stops.map(y => Object.assign(y.x, { kind:y.kind }))); delete run.castN;
+    if (!saveTracks()){ Object.keys(run).forEach(k => delete run[k]); Object.assign(run, JSON.parse(old)); return; }
+    closeSheet(); renderHomeAll();
+    toast('Gemt · score ' + runScore(t, run).score);
     if (after) after();
   };
 }

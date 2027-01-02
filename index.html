@@ -328,6 +328,13 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
         </label>
       </div>
       <div class="card">
+        <h2>Knæk</h2>
+        <div class="sw"><div><div class="t">Bip før knæk</div><div class="d">Tre korte bip uden vibration. Spiller, selvom Lyd er slået fra.</div></div><div class="toggle" id="tCorner" role="switch"></div></div>
+        <label class="fld" style="margin:12px 0 0"><span id="vCornerLbl"></span>
+          <input type="range" id="vCorner"></label>
+        <button class="btn sm" id="cornerTest" style="margin-top:12px">🔊 Prøv lyden</button>
+      </div>
+      <div class="card">
         <h2>Rundering</h2>
         <label class="fld" style="margin:0"><span id="vCastLbl"></span>
           <input type="range" id="vCast" min="3" max="15" step="1"></label>
@@ -443,7 +450,7 @@ function trackLength(pts){
 /* ========================= DATA ========================= */
 const LS_T = 'hundespor.tracks.v1', LS_S = 'hundespor.settings.v1';
 const DEF = { thresh:5, radius:8, vib:true, snd:true, flash:true, accGate:true, wake:true, light:false, wx:true,
-  unit:'skridt', findR:10, castSec:3, stepLen:0.75, tempo:'normal' };
+  unit:'skridt', findR:10, castSec:3, cornerBip:true, cornerM:10, stepLen:0.75, tempo:'normal' };
 let SET = Object.assign({}, DEF);
 let TRACKS = [];
 
@@ -465,10 +472,10 @@ function initAudio(){
   if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
   try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){}
 }
-function beep(freq, dur, vol){
-  if (!SET.snd || !audioCtx) return;
+function beep(freq, dur, vol, delay, always){
+  if (!(SET.snd || always) || !audioCtx) return;
   try {
-    const t0 = audioCtx.currentTime;
+    const t0 = audioCtx.currentTime + (delay || 0);
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = 'square'; o.frequency.value = freq;
     g.gain.setValueAtTime(0, t0);
@@ -1316,6 +1323,8 @@ function followFix(){
     trackRest(now);
   }
 
+  if (!bad && fix.acc <= 20 && dev <= 15) cornerAhead(posOnTrack(n));
+
   const prog = Math.min(100, Math.round(posOnTrack(n) / FOL.total * 100));
   renderFollowUI({ dev, side, bad, prog });
   drawFollow(me, { x:n.cx, y:n.cy });
@@ -1423,6 +1432,19 @@ function setFound(m, yes, auto){
   m.found = yes; m.auto = yes && !!auto; countObjs(FOL);
   if (yes){ buzz([70,70,70,70,260]); beep(1318,.1,.3); toast(auto ? 'Genstand ' + m.no + ' registreret – bekræft til sidst' : '✔ Genstand ' + m.no + ' fundet (' + FOL.found + '/' + FOL.total_objs + ')'); }
   renderChips(); saveDraft();
+}
+/* ---------- Bip før knæk: kun lyd, og højst én gang pr. knæk ---------- */
+function cornerSound(){ initAudio(); [0,.16,.32].forEach(d => beep(1760, .11, .45, d, true)); }
+function cornerAhead(pos){
+  if (!SET.cornerBip) return;
+  if (!FOL.corners){
+    const L = trackLegs(FOL.T), dg = l => bearDeg(FOL.T[l.b].x-FOL.T[l.a].x, FOL.T[l.b].y-FOL.T[l.a].y);
+    FOL.corners = L.slice(1).map((l,i) => ({ pos:FOL.cum[l.a], side:((dg(l) - dg(L[i]) + 540) % 360) - 180 > 0 ? 'højre' : 'venstre', done:false }));
+  }
+  const c = FOL.corners.find(x => !x.done && x.pos - pos >= 0 && x.pos - pos <= SET.cornerM + 1);   /* +1: man når lidt videre mellem to målinger */
+  if (!c) return;
+  c.done = true;
+  cornerSound(); toast('Knæk mod ' + c.side + ' om ' + D(c.pos - pos));
 }
 const STILL_MS = 10000;
 
@@ -1891,16 +1913,18 @@ function bindToggle(id, key, after){
 }
 function sliderToM(v){ return SET.unit === 'skridt' ? v*(SET.stepLen || 0.75) : v; }
 function threshLbl(){ return 'Vibrér når jeg er mere end ' + D(SET.thresh) + ' fra sporet'; }
+function cornerLbl(){ return 'Bip, når jeg er ' + D(SET.cornerM) + ' før knækket'; }
 function castLbl(){ return 'Notér et stop, når jeg står stille i ' + SET.castSec + ' sekunder'; }
 function radLbl(){ return 'Genstand registreres som fundet, når jeg står stille i 10 sekunder inden for ' + D(SET.findR); }
 function setupSliders(){
   const sk = SET.unit === 'skridt', L = SET.stepLen || 0.75;
-  const t = $('vThresh'), r = $('vRad');
+  const t = $('vThresh'), r = $('vRad'), k = $('vCorner');
   const put = (el, mn, mx, val) => { el.min = mn; el.max = mx; el.step = 1; el.value = Math.max(mn, Math.min(mx, Math.round(val))); };
-  if (sk){ put(t, 3, 34, SET.thresh/L); put(r, 4, 34, SET.findR/L); }
-  else   { put(t, 2, 25, SET.thresh);   put(r, 3, 25, SET.findR); }
+  if (sk){ put(t, 3, 34, SET.thresh/L); put(r, 4, 34, SET.findR/L); put(k, 4, 40, SET.cornerM/L); }
+  else   { put(t, 2, 25, SET.thresh);   put(r, 3, 25, SET.findR); put(k, 3, 30, SET.cornerM); }
   $('vThreshLbl').textContent = threshLbl();
   $('vRadLbl').textContent = radLbl();
+  $('vCornerLbl').textContent = cornerLbl();
   $('vCast').value = SET.castSec; $('vCastLbl').textContent = castLbl();
 }
 function refreshUnits(){
@@ -1922,6 +1946,9 @@ function initSettings(){
   $('dDistU').textContent = distUnit();
   setupSliders();
   $('vThresh').oninput = e => { SET.thresh = sliderToM(+e.target.value); $('vThreshLbl').textContent = threshLbl(); saveSet(); };
+  $('vCorner').oninput = e => { SET.cornerM = sliderToM(+e.target.value); $('vCornerLbl').textContent = cornerLbl(); saveSet(); };
+  $('cornerTest').onclick = cornerSound;
+  bindToggle('tCorner','cornerBip');
   $('vCast').oninput  = e => { SET.castSec = +e.target.value; $('vCastLbl').textContent = castLbl(); saveSet(); };
   $('vRad').oninput   = e => { SET.findR = sliderToM(+e.target.value); $('vRadLbl').textContent = radLbl(); saveSet(); };
   bindToggle('tVib','vib', ()=>{ if (SET.vib) buzz([120]); });

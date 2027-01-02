@@ -923,9 +923,11 @@ function renderHome(){
     TRACKS.map(t => {
       const objs = t.marks.filter(m => m.type === 'genstand').length;
       const best = t.runs && t.runs.length ? Math.max(...t.runs.map(r => r.pct)) : null;
+      const pts = best != null ? Math.max(...t.runs.map(r => runScore(t, r).score)) : null;   /* bedste score, som på sporsiden */
       return `<div class="item" data-open="${t.id}" style="margin-bottom:8px">
         <div class="meta"><div class="nm">${esc(t.name)}</div>
         <div class="sb">${D(t.dist)} · ${objs} genstand${objs===1?'':'e'} · ${fmtDate(t.created)}${best!=null?' · bedste '+best+'%':''}${best!=null && latestRun(t).age!=null?' · gået '+(latestRun(t).age<90000?'straks':'efter '+fmtAge(latestRun(t).age)):''}${t.readyAt && t.readyAt>Date.now()?' · <b style="color:var(--warn)">klar om '+fmtAge(t.readyAt-Date.now())+'</b>':''}</div></div>
+        <div style="flex:0 0 auto;text-align:center;min-width:46px">${pts != null ? '<div style="font-size:20px;font-weight:750;line-height:1.1;color:var(--ok)">' + pts + '</div><div class="tiny muted">point</div>' : '<div class="tiny muted">ikke<br>gået</div>'}</div>
         <div class="arrow">›</div></div>`;
     }).join('');
 }

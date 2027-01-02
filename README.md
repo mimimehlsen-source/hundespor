@@ -35,6 +35,8 @@ vibrerer, når du kommer mere end 5 meter væk.
   vindretning (modvind vægtes tungest) og vindstyrke, luftfugtighed, temperatur og jordfugt.
   Sammen med hvor stor en del af sporet der blev klaret, giver det en score pr. gennemgang
   og en samlet score
+- **DcH-bedømmelse** – gennemgangen omregnes til karakter og point for sporsøg i B-, A- eller E-klassen
+  efter DcH's konkurrenceprogram (januar 2024). Et træningsmål, ikke en dommerkarakter
 - **Mål i skridt** – alle afstande vises som standard i skridt à 75 cm, som i konkurrence.
   Skridtlængden kan ændres, og man kan skifte til meter i indstillingerne
 - **Egen vurdering** – efter hver gennemgang vurderer man, hvor svært sporet var for hunden,

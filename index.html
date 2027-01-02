@@ -303,6 +303,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
       <button class="btn primary" id="dFollow">▶&nbsp; Gå dette spor</button>
       <button class="btn" id="dManual">✎&nbsp; Registrér gennemgang manuelt</button>
       <div class="card" id="dScore"></div>
+      <div class="card" id="dDch"></div>
       <div class="card" id="dObjs"></div>
       <div class="card" id="dLog"></div>
       <div class="card" id="dCourse"></div>
@@ -976,6 +977,11 @@ function renderDetail(){
       '<div class="small muted" style="margin-bottom:8px">Går du sporet nu, er sværhedsgraden <b>' + d.points +
       '</b> point — <b>' + d.grade + '</b>. Den stiger, jo længere sporet får lov at ligge.</div>' + diffBreakdown(d);
   }
+  $('dDch').hidden = !lastRun;
+  if (lastRun){
+    $('dDch').innerHTML = dchHtml(t, lastRun);
+    pickRowGen('dchPick', Object.keys(DCH), dchClass(t), v => { t.dch = v; saveTracks(); renderDetail(); }, v => v + '-klasse');
+  } else $('dDch').innerHTML = '';
   const matObjs = objsOf(t);
   $('dObjs').innerHTML = '<h2>Genstande</h2>' + (matObjs.length ? '' : '<p class="small muted" style="margin:0 0 10px">Ingen genstande på sporet.</p>') + matObjs.map(m =>
     '<div class="adj"><span class="nm">Genstand ' + m.no + '</span><select data-no="' + m.no + '" aria-label="Materiale på genstand ' + m.no + '" style="width:38%">' +
@@ -1868,6 +1874,7 @@ function finishFollow(endedAt){
       </div>
       <div class="small muted" style="margin:0 0 10px">Sværhedsgrad <b>${sc.diff.grade}</b> · ${scoreTxt(sc)}</div>
       ${diffBreakdown(sc.diff)}
+      <div class="small" style="margin-top:10px">${dchTxt(t, run)}</div>
       <div class="stats" style="margin:12px 0">
         <div class="stat"><b>${run.pct}%</b><span>på sporet</span></div>
         <div class="stat"><b>${D(run.max)}</b><span>max afvigelse</span></div>
@@ -2376,6 +2383,7 @@ function logText(t){
         ', klaret ' + sc.solved + ' %) – ' + r.pct + '% på sporet' + (r.manual ? ' (registreret manuelt)' : ', max ' + D(r.max) + ', snit ' + D(r.avg)) +
         ', ' + r.found + '/' + r.total + ' genstande' + (r.manual ? '' : ', ' + fmtTime(r.dur)) + (r.age!=null?', sporet var '+ageTxt(r.age):''));
       if (sc.diff.parts.length) L.push('   sværhedspoint: ' + sc.diff.parts.map(x=>x.k+' +'+x.v).join(', '));
+      { const d = dchRate(t, r); L.push('   ' + dchTxt(t, r) + ' (søg ' + da1(d.sog) + (d.gen == null ? '' : ', genstande ' + da1(d.gen)) + ')'); }
       if (r.from) L.push('   startet ' + D(r.from) + ' inde på sporet');
       if (castCount(r)) L.push('   ' + rundTxt(castCount(r)) + ' (−' + castTotal(r) + ' point)');
       (r.casts || []).forEach((c,i) => L.push('     ' + (i+1) + '. ' + c.kind + ' (' + costTxt(c) + '): ' + castTxt(t, r, c)));
@@ -2535,6 +2543,59 @@ function diffBreakdown(d){
   return '<div class="chips" style="margin-top:8px">' +
     d.parts.map(x => '<span class="chip">' + esc(x.k) + ' +' + x.v + (x.txt ? ' <span class="muted">· ' + esc(x.txt) + '</span>' : '') + '</span>').join('') +
     '</div>';
+}
+
+/* ========================= DcH-BEDØMMELSE ========================= */
+/* Efter sporsøg i DcH's konkurrenceprogram (januar 2024). Længder i skridt à 75 cm.
+   Fradrag for rundering er et skøn inden for programmets "mindre fejl", "fejl" og "grov fejl". */
+const DCH = {
+  B:{ len:200,  age:60,  cor:2, line:5,  min:10, sog:3,   gen:1.5, obj:[4,6] },
+  A:{ len:600,  age:90,  cor:3, line:10, min:15, sog:5.5, gen:2.5, obj:[2,3,5] },
+  E:{ len:1000, age:120, cor:6, line:15, min:30, sog:8,   gen:4,   obj:[1,2,3,4] }
+};
+const DCH_CAST = { Lille:0.5, Mellem:1.5, Stor:3 };
+const r1 = v => Math.round(v*10 + 1e-6)/10;
+function da1(v){ return r1(v).toLocaleString('da-DK'); }
+function dchClass(t){
+  if (DCH[t.dch]) return t.dch;
+  const sk = t.dist/0.75;   /* grænserne ligger midt imellem klassernes længder */
+  return sk < 400 ? 'B' : sk < 800 ? 'A' : 'E';
+}
+function dchRate(t, run){
+  const k = dchClass(t), K = DCH[k], cut = [];
+  const add = (txt, v) => { if (v > 0) cut.push({ txt, v:r1(v) }); };
+  const sizes = run.casts ? run.casts.map(castSize) : Array(run.castN || 0).fill('Mellem');
+  Object.keys(DCH_CAST).forEach(z => { const n = sizes.filter(x => x === z).length;
+    add(n > 1 ? n + ' ' + { Lille:'små', Mellem:'mellemstore', Stor:'store' }[z] + ' runderinger' : z.toLowerCase() + ' rundering', n*DCH_CAST[z]); });
+  /* afvigelse: enten fordi en del af sporet mangler, eller som en tilrettevisning. Aldrig begge for samme fejl */
+  const part = Math.max(0, (95 - run.pct)/10), away = run.max != null && run.max > K.line + 5 ? 2 : 0;
+  if (away > part) add('længere væk end linen', away); else add('kun ' + run.pct + ' % på sporet', part);
+  const objs = objsOf(t).filter(m => !(run.skip_no || []).includes(m.no)), n = objs.length;
+  const W = n === K.obj.length ? K.obj : objs.map((m,i) => (i+1)*10/(n*(n+1)/2));   /* de sidste tæller mest */
+  const miss = Math.max(0, (run.total || 0) - (run.found || 0));
+  add(miss + (miss === 1 ? ' genstand' : ' genstande') + ' ikke fundet', miss*0.5);
+  const known = objs.every(m => wasFound(run, m) != null);
+  const gen = !n ? null : r1(known ? objs.reduce((a,m,i) => a + (wasFound(run, m) ? W[i] : 0), 0) : run.found/run.total*10);
+  const sog = Math.max(0, r1(10 - cut.reduce((a,c) => a + c.v, 0)));
+  return { k, K, cut, sog, gen, pts: r1(sog*K.sog + (gen || 0)*K.gen), max: 10*K.sog + (n ? 10*K.gen : 0) };
+}
+function dchTxt(t, run){ const d = dchRate(t, run); return 'DcH ' + d.k + '-klasse: ' + da1(d.pts) + ' af ' + d.max + ' point'; }
+function dchHtml(t, run){
+  const d = dchRate(t, run), K = d.K, w = walkedPart(t, run);
+  const row = (k,v) => '<div class="logrow"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  const of = (v, krav) => v + ' <span class="muted">(klassen: ' + krav + ')</span>';
+  return '<h2>DcH-bedømmelse</h2><div class="pick" id="dchPick" style="margin-bottom:12px"></div>' +
+    '<div class="stats" style="margin-bottom:10px">' +
+      '<div class="stat"><b>' + da1(d.pts) + '</b><span>af ' + d.max + ' point</span></div>' +
+      '<div class="stat"><b>' + da1(d.sog) + '</b><span>søg × ' + da1(K.sog) + '</span></div>' +
+      '<div class="stat"><b>' + (d.gen == null ? '–' : da1(d.gen)) + '</b><span>genst. × ' + da1(K.gen) + '</span></div></div>' +
+    '<div class="small muted" style="margin-bottom:8px">' + (d.cut.length ? 'Søg: 10' + d.cut.map(c => ' − ' + da1(c.v) + ' (' + c.txt + ')').join('') : 'Søg: ingen fradrag') + '</div>' +
+    row('Længde', of(Math.round(w.len/0.75) + ' skridt', K.len)) +
+    (run.age != null ? row('Alder', of(Math.round(run.age/60000) + ' min', 'ca. ' + K.age)) : '') +
+    row('Knæk', of(w.corners, (d.k === 'E' ? 'mindst ' : '') + K.cor)) +
+    row('Genstande', of(w.objs.length, K.obj.length)) +
+    (!run.manual && run.dur ? row('Tid', fmtTime(run.dur) + ' <span class="muted">(højst ' + K.min + ' min)</span>' + (run.dur > K.min*60000 ? ' <b style="color:var(--warn)">over tiden</b>' : '')) : '') +
+    '<p class="tiny muted" style="margin:10px 0 0">Et træningsmål, ikke en dommerkarakter: appen kan ikke se, hvor sikkert hunden søger.' + (d.k === 'E' ? ' Startfeltet (10 point) er ikke med.' : '') + '</p>';
 }
 
 /* ========================= TRÆNER ========================= */

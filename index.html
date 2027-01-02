@@ -261,6 +261,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
         <div class="lbl" id="devLbl">Gør klar…</div>
         <div class="sub" id="devSub"></div>
       </div>
+      <button class="btn primary" id="fStart" hidden>▶&nbsp; Start herfra</button>
       <button class="btn primary" id="fFound" hidden>🎯&nbsp; Genstand fundet</button>
       <div class="chips" id="fChips"></div>
       <div class="mapwrap"><canvas id="map2"></canvas>
@@ -1175,12 +1176,13 @@ function alarmPulse(dev){
 
 function renderFollowUI(s){
   const box = $('devBox'), N = $('devN'), U = $('devU'), L = $('devLbl'), SB = $('devSub');
+  $('fStart').hidden = !(s && s.pre);
   if (!s){ N.textContent = '–'; U.textContent = ''; L.textContent = 'Venter på GPS…'; SB.textContent = ''; box.className = 'dev'; return; }
   if (s.pre){
     box.className = 'dev pre';
     const p0 = devTxt(s.d); N.textContent = p0.n; U.textContent = p0.u;
     L.textContent = 'Gå til sporets start · ' + s.dir;
-    SB.textContent = 'Optagelsen starter automatisk, når du er ved startpunktet';
+    SB.textContent = 'Optagelsen er IKKE startet endnu. Står du ved sporet, så tryk Start herfra.';
     return;
   }
   const d = s.dev;
@@ -1262,9 +1264,30 @@ function confirmFinds(f, done){
 function askFinish(){
   if (FOL && needsConfirm(FOL)){ const end = Date.now(); return confirmFinds(FOL, ()=>finishFollow(end)); }
   const left = FOL ? FOL.total_objs - FOL.found : 0;
-  confirmSheet('Afslut gennemgangen?' + (FOL && FOL.phase === 'run' && left > 0 ? '<div class="small muted" style="margin-top:6px;font-weight:400">Du har markeret ' + FOL.found + ' af ' + FOL.total_objs + ' genstande som fundet.</div>' : ''), 'Afslut', finishFollow);
+  confirmSheet('Afslut gennemgangen?' + (FOL && FOL.phase !== 'run' ? '<div class="small" style="margin-top:6px;font-weight:400;color:var(--warn)">Optagelsen er ikke startet, så der bliver ikke gemt noget.</div>' : '') + (FOL && FOL.phase === 'run' && left > 0 ? '<div class="small muted" style="margin-top:6px;font-weight:400">Du har markeret ' + FOL.found + ' af ' + FOL.total_objs + ' genstande som fundet.</div>' : ''), 'Afslut', finishFollow);
 }
 $('fStop').onclick = askFinish;
+$('fStart').onclick = ()=>{
+  if (!FOL || FOL.phase !== 'start') return;
+  FOL.phase = 'run'; FOL.t0 = Date.now(); FOL.walk = [];
+  buzz([90,80,90]); toast('Sporet er i gang – god fornøjelse');
+  $('fStart').hidden = true; renderChips();
+  if (fix) followFix();
+};
+
+/* en gennemgang må aldrig forsvinde uden forklaring */
+function notSaved(f){
+  const why = f.phase !== 'run'
+    ? 'Optagelsen startede aldrig, fordi telefonen ikke kom tæt nok på sporets startpunkt. Næste gang kan du trykke <b>Start herfra</b>.'
+    : f.walk.length > 3
+    ? 'GPS-signalet var for svagt til at måle, om I fulgte sporet.'
+    : 'Der kom for få GPS-målinger. Skærmen skal være tændt og appen åben, mens I går.';
+  sheet('<h3>Gennemgangen blev ikke gemt</h3><p class="small" style="margin:0 0 16px">' + why + '</p>' +
+    '<button class="btn primary" id="_nm" style="padding:16px;margin-bottom:8px">Registrér den manuelt</button>' +
+    '<button class="btn ghost" id="_nc">Luk</button>');
+  $('_nm').onclick = ()=>manualRun(f.track);
+  $('_nc').onclick = closeSheet;
+}
 
 /* ---------- Tempo ---------- */
 /* Benene adskilles ved knæk på mindst 35 grader */
@@ -1379,6 +1402,7 @@ function finishFollow(endedAt){
   } else {
     clearDraft();
     FOL = null; CUR = t; go('detail'); renderDetail(); renderHomeAll();
+    notSaved(f);
   }
 }
 
